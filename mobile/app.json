@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Minha Biblioteca",
+    "slug": "minha-biblioteca",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "biblioteca",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#17100f",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.deysi.biblioteca"
+    },
+    "android": {
+      "package": "com.deysi.biblioteca",
+      "adaptiveIcon": {
+        "backgroundColor": "#17100f",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router"
+    ]
+  }
+}

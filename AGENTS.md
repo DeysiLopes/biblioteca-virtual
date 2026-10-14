@@ -23,6 +23,15 @@
 - `src/styles/global.css`: identidade visual e animações. Referências visuais em `identidade-visual/`, incluindo `citacoes-design.jpg`.
 - `src/test/`: testes Vitest/React Testing Library. Configuração em `vitest.config.ts`; `setup.ts` usa jest-dom, fake-indexeddb e mock de BroadcastChannel.
 
+## App mobile (React Native / Expo) — `mobile/`
+
+- O PWA web continua sendo o app principal e não muda: Android vai pra Play Store via `mobile/`; iOS continua usando o PWA.
+- `mobile/` é um projeto Expo **separado** (próprio `package.json`/`node_modules`, sem workspaces — Metro e Vite têm dependências conflitantes). Não rodar `npm install` do mobile na raiz nem vice-versa.
+- **Código compartilhado**: `src/core/` é importado direto pelo mobile via caminho relativo (`../../../src/core/...`). O `mobile/metro.config.js` adiciona `../src` aos `watchFolders` e redireciona (`resolveRequest`) os módulos browser-only do core para `mobile/src/adapters/`: `storage/idb` → AsyncStorage, `auth/google-auth`, `broadcast/channel`. Ao criar dependência nova de browser no core, verificar se precisa de adapter e adicionar em `ADAPTED` — nunca duplicar regra de negócio no mobile.
+- `mobile/src/app/`: rotas do Expo Router (Estante, `livro/[id]`). `mobile/src/lib/`: tema (mesma paleta do global.css), `library.tsx` (contexto mobile que usa o adapter + regras do core), `covers.ts`, `polyfill.ts` (`crypto.randomUUID` via expo-crypto — o core usa).
+- Typecheck do mobile segue os imports reais (Vite-style): `cd mobile && npx tsc --noEmit`; lint `npx expo lint`; bundle `npx expo export --platform android`.
+- Pendências mobile estão na seção própria do `todo.md` (OAuth Android para Drive sync, EAS build/Play Store, ícones reais).
+
 ## Estado, persistência e sincronização
 
 - A biblioteca usa memória, IndexedDB (`books`, `diary`, `meta`, `covers`) e Google Drive. Alterações da interface devem passar por `useLibrary`/`syncManager`, não por cópias independentes de estado ou gravações paralelas improvisadas.
