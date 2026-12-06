@@ -1,3 +1,5 @@
+# 🚨 PRIORIDADE #1: SUBIR A MÁQUINA ORACLE (LanguageTool) — antes de qualquer coisa. Ver `infra/languagetool/README.md` e o flag em `AGENTS.md`.
+
 # TODO — Integrações e novas funcionalidades da Minha Biblioteca
 
 Status: rodada de 2026-10-13 concluiu o bug do sync de citações, a Citação do dia, a exportação CSV e deixou o Cloudflare Worker pronto para deploy. Pendem: deploy do worker (ação da pessoa usuária), ISBN (última etapa) e avaliações da seção 11.

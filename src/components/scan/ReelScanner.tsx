@@ -69,10 +69,25 @@ export const ReelScanner: React.FC<ReelScannerProps> = ({ books, onAdd }) => {
   const [linkUrl, setLinkUrl] = useState('');
   const [fetchingLink, setFetchingLink] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const configLoaded = useRef(false);
 
   useEffect(() => {
-    loadLLMConfig().then(setConfig).catch(() => {});
+    loadLLMConfig()
+      .then(setConfig)
+      .catch(() => {})
+      .finally(() => {
+        configLoaded.current = true;
+      });
   }, []);
+
+  // Persiste provider+key assim que mudam — o bloco de foto lê a key do
+  // meta do IndexedDB, então digitar já precisa salvar, sem depender de
+  // rodar um scan.
+  useEffect(() => {
+    if (!configLoaded.current) return;
+    const t = setTimeout(() => saveLLMConfig(config).catch(() => {}), 400);
+    return () => clearTimeout(t);
+  }, [config]);
 
   const providerInfo = LLM_PROVIDERS.find((p) => p.id === config.provider)!;
 

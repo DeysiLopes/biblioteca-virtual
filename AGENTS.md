@@ -1,3 +1,11 @@
+# 🚨🚨🚨 PRIORIDADE #1 — ANTES DE QUALQUER OUTRA COISA 🚨🚨🚨
+
+> **SUBIR A MÁQUINA ORACLE** (instância LanguageTool, Always Free).
+> Guia completo em `infra/languagetool/README.md`.
+> Não iniciar nenhuma outra tarefa antes disso. Flag da usuária — remover só quando a VM estiver no ar.
+
+---
+
 # Orientações do projeto — Minha Biblioteca
 
 ## Base atual e escopo
