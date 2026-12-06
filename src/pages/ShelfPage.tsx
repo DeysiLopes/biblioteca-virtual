@@ -3,11 +3,18 @@ import { useLibrary } from '../hooks/useLibrary';
 import { Book, BookStatus } from '../core/models/book';
 import { GenreShelf } from '../components/book/GenreShelf';
 import { BookModal } from '../components/book/BookModal';
-import { sortQueue, topQueuePosition } from '../core/business/queue';
+import { topQueuePosition } from '../core/business/queue';
 import { applyBookProgressUpdate } from '../core/business/progress';
 import { showToast } from '../core/business/share';
 import { QuoteOfDayCard } from '../components/quotes/QuoteOfDayCard';
 import { groupShelfByStatusAndGenre } from '../core/business/shelf-groups';
+import {
+  genreActivity,
+  lastReadGenre,
+  orderedQueue,
+  orderGenreGroups,
+} from '../core/business/reading-recommendations';
+import { QueueRecommendations } from '../components/book/QueueRecommendations';
 
 // Ordem das prateleiras: o que está sendo lido primeiro, abandonados por último
 const SHELF_SECTIONS: { status: BookStatus; title: string }[] = [
@@ -18,7 +25,7 @@ const SHELF_SECTIONS: { status: BookStatus; title: string }[] = [
 ];
 
 export const ShelfPage: React.FC = () => {
-  const { books, summary, saveBook } = useLibrary();
+  const { books, diary, summary, saveBook } = useLibrary();
 
   const [selectedGenre, setSelectedGenre] = useState<string>('');
   const [selectedAuthor, setSelectedAuthor] = useState<string>('');
@@ -57,19 +64,28 @@ export const ShelfPage: React.FC = () => {
   const shelvesRef = useRef<HTMLDivElement>(null);
   const sectionRefs = useRef<Partial<Record<BookStatus, HTMLElement | null>>>({});
 
-  // Status é o primeiro nível; dentro de cada seção, uma faixa por gênero
+  // Perfil de leitura recente — calculado só pra visualização, nada gravado
+  const activity = useMemo(
+    () => genreActivity(books, diary, Date.now(), 30),
+    [books, diary]
+  );
+  const lastGenre = useMemo(() => lastReadGenre(books, diary), [books, diary]);
+
+  // Status é o primeiro nível; dentro de cada seção, faixas por gênero
+  // reordenadas por atividade recente ("Sem gênero" continua por último)
   const sections = useMemo(
-    () => groupShelfByStatusAndGenre(filteredBooks),
-    [filteredBooks]
+    () =>
+      groupShelfByStatusAndGenre(filteredBooks).map((s) => ({
+        ...s,
+        groups: orderGenreGroups(s.groups, activity),
+      })),
+    [filteredBooks, activity]
   );
 
-  // Atalho "Próximos da fila": ordem global da fila, independente do gênero
+  // Atalho "Próximos da fila": topo manual, depois afinidade com a última leitura
   const queueShortcut = useMemo(
-    () =>
-      sortQueue(
-        filteredBooks.filter((b) => b.status === 'Quero ler')
-      ).slice(0, 10),
-    [filteredBooks]
+    () => orderedQueue(filteredBooks, lastGenre).slice(0, 10),
+    [filteredBooks, lastGenre]
   );
 
   // Arrastar um livro para uma seção: muda o status; no "Quero ler" vai pro topo da fila
@@ -239,6 +255,17 @@ export const ShelfPage: React.FC = () => {
               <h2>
                 {title} <span>{count} {count === 1 ? 'livro' : 'livros'}</span>
               </h2>
+
+              {status === 'Quero ler' && (
+                <QueueRecommendations
+                  books={filteredBooks}
+                  diary={diary}
+                  onOpenBook={(book) => {
+                    setModalRect(null);
+                    setActiveBook(book);
+                  }}
+                />
+              )}
 
               {status === 'Quero ler' && queueShortcut.length > 1 && (
                 <ol className="queue-shortcut" aria-label="Próximos da fila">

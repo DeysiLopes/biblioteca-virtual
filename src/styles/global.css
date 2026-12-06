@@ -253,6 +253,46 @@
     background:none; border:none; padding:0; cursor:pointer;
     font:600 13px "Nunito",sans-serif; color:var(--accent); text-decoration:underline;
   }
+
+  /* ---- indicações da fila (prioridade 3) ---- */
+  .queue-recs{
+    margin:10px 8px 0; padding:12px 14px;
+    background:oklch(0.24 0.04 40 / 0.55);
+    border:1px solid var(--line); border-radius:12px;
+    font:600 12px "Nunito",sans-serif; color:var(--ink2);
+    display:flex; flex-direction:column; gap:10px;
+  }
+  .rec-list{ display:flex; gap:10px; flex-wrap:wrap; }
+  .rec-item{
+    display:flex; gap:8px; align-items:center; max-width:260px;
+    background:var(--paper); border:1px solid var(--line); border-radius:8px;
+    padding:6px 10px 6px 6px; cursor:pointer; text-align:left; transition:.15s;
+  }
+  .rec-item:hover{ border-color:var(--accent); }
+  .rec-cover{ width:34px; height:50px; border-radius:4px; object-fit:cover; flex:none; }
+  .rec-cover-empty{
+    display:grid; place-items:center; font-size:16px;
+    background:oklch(0.3 0.04 40);
+  }
+  .rec-info{ display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .rec-title{
+    color:var(--ink); font-weight:800; font-size:12.5px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .rec-reason{ font-size:11px; color:var(--ink2); }
+  .rec-profile{ margin:0; font-size:12px; }
+  .rec-picker select{
+    max-width:100%; padding:7px 10px; border-radius:8px;
+    background:var(--paper); color:var(--ink); border:1px solid var(--line);
+    font:600 12.5px "Nunito",sans-serif;
+  }
+  .rec-modes{ display:flex; gap:8px; }
+  .rec-suggestions{ display:flex; gap:6px 14px; flex-wrap:wrap; }
+  .rec-suggestions .link-btn{
+    max-width:260px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    text-decoration:none; border-bottom:1px dashed var(--accent); font-size:12px;
+  }
+  .rec-empty{ margin:0; font-size:12px; }
   @media(max-width:900px){ .books{ min-height:138px; } .deco{ width:56px; height:106px; } }
   @media(max-width:560px){ .books{ min-height:122px; gap:3px; } .deco{ display:none; } }
 

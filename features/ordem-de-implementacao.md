@@ -22,3 +22,7 @@ Esta e a fonte de verdade para a prioridade das features propostas em `features/
 ## Criterio de conclusao
 
 Concluir uma prioridade quando os criterios de aceite da especificacao correspondente estiverem verificados. Para a prioridade 5, verificar tanto Citacoes quanto resenhas do Diario; nao contar a pesquisa do verificador nem o ditado isolado como entrega completa.
+
+## Backlog sem prioridade atribuida
+
+- [Pesquisa bibliografica aprofundada com LLM](pesquisa-profunda-livros-com-llm.md): **nao e prioridade 6 nem parte das prioridades 1 a 5**. Implementar primeiro todas as entregas numeradas acima; somente depois discutir prioridade e planejar essa feature. Mesmo futuramente, cada pesquisa exigira consentimento por livro com aviso de consumo de tokens e possivel custo. Nao incluir chamadas pagas na fila automatica de metadados.

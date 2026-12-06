@@ -15,6 +15,7 @@ index.vanilla.html
 # Dados pessoais de leitura (ficam apenas locais; storage real vai para o Google Drive)
 data/
 books.json
+biblioteca-*.json
 identidade-visual/photo_*.jpg
 
 # Cache local do wrangler dev (Workers)
