@@ -40,6 +40,10 @@ class LibraryBroadcastChannel {
   }
 
   public broadcast(msg: SyncBroadcastMessage): void {
+    // postMessage NÃO entrega de volta ao contexto que enviou (nem o
+    // evento 'storage'): sem notify() local, quem clicou/salvou nesta
+    // aba nunca é avisado — UI congela mesmo com o dado persistido.
+    this.notify(msg);
     if (this.channel) {
       this.channel.postMessage(msg);
     }
