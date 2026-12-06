@@ -3,18 +3,34 @@ import { useNavigate } from 'react-router-dom';
 import { useLibrary } from '../hooks/useLibrary';
 import { Book, BookStatus } from '../core/models/book';
 import {
-  fetchBookByISBN,
-  findMetadataForBook,
   applyMetadata,
   needsMetadata,
   OpenLibraryRateLimitError,
   type OpenLibrarySearchResult,
 } from '../core/business/open-library';
+import {
+  fetchBookByISBN,
+  findMetadataForBook,
+  type BookMetadata,
+} from '../core/business/book-metadata';
 import { importBooksContent } from '../core/business/csv-parser';
 import { downloadBooksCSV } from '../core/business/csv-export';
 import { ensureCoverCached } from '../core/storage/cover-cache';
 import { ReelScanner } from '../components/scan/ReelScanner';
 import { ScannedBook } from '../core/business/llm/types';
+
+/** Lista em pt-BR os campos que o enriquecimento preencheu (before → after). */
+function appliedFields(before: Book, after: Book): string[] {
+  const fields: string[] = [];
+  if (!before.codigo_isbn && after.codigo_isbn) fields.push('ISBN');
+  if (!before.cover && after.cover) fields.push('capa');
+  if (!before.paginas && after.paginas) fields.push(`${after.paginas} páginas`);
+  if (!before.author?.trim() && after.author?.trim()) fields.push(`autor (${after.author})`);
+  if (!before.genero && after.genero) fields.push(`gênero (${after.genero})`);
+  if (!before.idioma && after.idioma) fields.push(`idioma (${after.idioma})`);
+  if (!before.formato && after.formato) fields.push(`formato (${after.formato})`);
+  return fields;
+}
 
 export const AddBookPage: React.FC = () => {
   const navigate = useNavigate();
@@ -78,21 +94,23 @@ export const AddBookPage: React.FC = () => {
     if (!isbnInput.trim()) return;
 
     setIsbnLoading(true);
-    setIsbnMessage(null);
+    setIsbnMessage('Buscando na Open Library…');
 
-    const result = await fetchBookByISBN(isbnInput);
+    const result = await fetchBookByISBN(isbnInput, (source) =>
+      setIsbnMessage(`Buscando no ${source}…`)
+    );
     setIsbnLoading(false);
 
     if (result) {
-      setTitle(result.title);
-      setAuthor(result.author);
+      if (result.title) setTitle(result.title);
+      if (result.author) setAuthor(result.author);
       if (result.paginas) setPaginas(result.paginas);
       if (result.cover) setCover(result.cover);
       if (result.isbn) setCodigoIsbn(result.isbn);
-      setIsbnMessage('Metadados encontrados com sucesso! Confira e salve abaixo.');
+      setIsbnMessage(`Metadados encontrados no ${result.source}! Confira e salve abaixo.`);
       setTab('manual');
     } else {
-      setIsbnMessage('ISBN não encontrado na Open Library. Você pode preencher os campos manualmente.');
+      setIsbnMessage('ISBN não encontrado na Open Library nem no Google Books. Você pode preencher os campos manualmente.');
       setTab('manual');
     }
   };
@@ -123,16 +141,26 @@ export const AddBookPage: React.FC = () => {
     };
 
     try {
-      // Busca ISBN/capa na Open Library antes de salvar (best-effort)
+      // Busca ISBN/capa nas fontes de metadados antes de salvar (best-effort)
       let enriched = newBook;
+      let meta: BookMetadata | null = null;
       try {
-        const meta = await findMetadataForBook(newBook);
+        meta = await findMetadataForBook(newBook);
         enriched = applyMetadata(newBook, meta) || newBook;
       } catch {
         // rede indisponível não impede o cadastro
       }
       await saveBook(enriched);
-      alert(`Livro "${title}" adicionado com sucesso!`);
+
+      // Mostra o que o enriquecimento aplicou — antes era silencioso e
+      // parecia que o livro "aparecia do nada" em segundo plano.
+      const applied = appliedFields(newBook, enriched);
+      const suffix = applied.length && meta?.source
+        ? `\n✨ Encontrei no ${meta.source} e apliquei: ${applied.join(', ')}.`
+        : applied.length
+          ? `\n✨ Metadados aplicados: ${applied.join(', ')}.`
+          : '';
+      alert(`Livro "${title}" adicionado com sucesso!${suffix}`);
       navigate('/estante');
     } catch (err) {
       console.error('Erro ao adicionar livro:', err);
