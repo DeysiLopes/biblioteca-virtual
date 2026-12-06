@@ -268,13 +268,70 @@ export class LibrarySyncManager {
     return [...this.inMemoryDiary];
   }
 
-  public async pullFromDriveQuietly(opts: { notify?: boolean } = {}): Promise<void> {
+  /** Erros de Drive que significam "token recusado" — vale tentar grant novo. */
+  private static AUTH_ERR = /401|403|Unauthorized|Forbidden|não autenticado/i;
+  private isAuthError(err: unknown): boolean {
+    return err instanceof Error && LibrarySyncManager.AUTH_ERR.test(err.message);
+  }
+
+  /**
+   * Garante um token válido ANTES de chamar o Drive: renova em silêncio se o
+   * atual expirou. Sem isso o sync tentava com token morto e o usuário via
+   * "não consegui baixar" mesmo logado.
+   */
+  private async ensureFreshToken(): Promise<boolean> {
     const auth = authService.getAuthState();
-    if (!auth.isAuthenticated || !auth.user) return;
+    if (!auth.isAuthenticated || !auth.user) return false;
+    if (auth.isMock || !authService.isTokenExpired()) return true;
+    const ok = await authService.trySilentLogin();
+    return ok && authService.getAuthState().isAuthenticated;
+  }
+
+  public async pullFromDriveQuietly(opts: { notify?: boolean } = {}): Promise<void> {
+    if (!(await this.ensureFreshToken())) return;
 
     try {
       this.isSyncing = true;
-      const driveData = await driveService.downloadLibrary(auth.user.id);
+      await this.doPull();
+      return;
+    } catch (err) {
+      console.warn('Erro ao sincronizar com Google Drive:', err);
+      if (!this.isAuthError(err)) {
+        if (opts.notify) {
+          showToast('Não consegui baixar a biblioteca do Drive — verifica a conexão ou conecta de novo.');
+        }
+        return;
+      }
+    } finally {
+      this.isSyncing = false;
+    }
+
+    // 401/403: token morreu no meio do caminho (revogado, ou emitido com
+    // consentimento antigo sem drive.file). Força um grant novo e tenta UMA
+    // vez; se persistir, derruba a sessão — aí o login manual com consent
+    // é quem re-concede o escopo certo.
+    if (await authService.trySilentLogin({ force: true })) {
+      try {
+        this.isSyncing = true;
+        await this.doPull();
+        return;
+      } catch (err) {
+        console.warn('Retry do sync com o Drive falhou:', err);
+        if (this.isAuthError(err)) authService.dropSession();
+      } finally {
+        this.isSyncing = false;
+      }
+    } else {
+      authService.dropSession();
+    }
+    if (opts.notify) {
+      showToast('Sua sessão do Google expirou — conecta de novo pra sincronizar com o Drive.');
+    }
+  }
+
+  private async doPull(): Promise<void> {
+    const auth = authService.getAuthState();
+    const driveData = await driveService.downloadLibrary(auth.user!.id);
       if (driveData) {
         // Merge baseado no updatedAt de cada livro — ignora registros
         // fantasma sem título vindos de arquivos legados
@@ -370,14 +427,6 @@ export class LibrarySyncManager {
           await this.schedulePushToDrive(true);
         }
       }
-    } catch (err) {
-      console.warn('Erro ao sincronizar com Google Drive:', err);
-      if (opts.notify) {
-        showToast('Não consegui baixar a biblioteca do Drive — verifica a conexão ou conecta de novo.');
-      }
-    } finally {
-      this.isSyncing = false;
-    }
   }
 
   public async saveBook(book: Book, diaryEntry?: DiaryEntry): Promise<void> {
@@ -435,18 +484,28 @@ export class LibrarySyncManager {
     if (syncTimer) clearTimeout(syncTimer);
 
     const run = async () => {
+      const payload: UserLibraryData = {
+        version: 1,
+        updatedAt: Date.now(),
+        books: this.inMemoryBooks.filter((b) => b.title?.trim()),
+        diary: this.inMemoryDiary,
+        meta: {
+          lastSyncAt: Date.now(),
+        },
+      };
       try {
-        const payload: UserLibraryData = {
-          version: 1,
-          updatedAt: Date.now(),
-          books: this.inMemoryBooks.filter((b) => b.title?.trim()),
-          diary: this.inMemoryDiary,
-          meta: {
-            lastSyncAt: Date.now(),
-          },
-        };
-        await driveService.uploadLibrary(auth.user!.id, payload);
+        if (!(await this.ensureFreshToken())) return;
+        await driveService.uploadLibrary(authService.getAuthState().user!.id, payload);
       } catch (err) {
+        // Token recusado (401/403) — renova o grant e tenta uma vez antes de desistir
+        if (this.isAuthError(err) && (await authService.trySilentLogin({ force: true }))) {
+          try {
+            await driveService.uploadLibrary(authService.getAuthState().user!.id, payload);
+            return;
+          } catch (retryErr) {
+            if (this.isAuthError(retryErr)) authService.dropSession();
+          }
+        }
         console.error('Falha ao subir biblioteca para o Drive:', err);
       }
     };

@@ -136,9 +136,11 @@ class GoogleAuthService {
   /**
    * Mesma API do serviço web. Restaura do SecureStore: access token fresco
    * entra direto; expirado renova via refresh token (meses de duração).
+   * `force` pula o atalho do token válido — usado quando o Drive recusou um
+   * token que o relógio ainda dizia bom (revogado ou escopo antigo).
    */
-  public async trySilentLogin(): Promise<boolean> {
-    if (this.state.isAuthenticated && !this.isTokenExpired()) return true;
+  public async trySilentLogin(opts: { force?: boolean } = {}): Promise<boolean> {
+    if (!opts.force && this.state.isAuthenticated && !this.isTokenExpired()) return true;
 
     const [userJson, access, exp, refresh] = await Promise.all([
       SecureStore.getItemAsync(K_USER),
@@ -169,6 +171,19 @@ class GoogleAuthService {
       this.updateState(ANON);
       return false;
     }
+  }
+
+  /**
+   * Paridade com o serviço web: a API recusou o token de forma definitiva
+   * (401/403) — derruba a sessão pra UI pedir login manual. Usuário e
+   * refresh token ficam no SecureStore pra uma próxima tentativa silenciosa.
+   */
+  public dropSession(): void {
+    void Promise.all([
+      SecureStore.deleteItemAsync(K_ACCESS),
+      SecureStore.deleteItemAsync(K_EXP),
+    ]);
+    this.updateState(ANON);
   }
 
   public logout(): void {

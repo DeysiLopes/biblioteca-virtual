@@ -84,7 +84,7 @@ export class GoogleDriveService {
     );
 
     if (!searchRes.ok) {
-      throw new Error(`Erro ao buscar pasta "${name}" no Drive: ${searchRes.statusText}`);
+      throw new Error(`Erro ao buscar pasta "${name}" no Drive: ${searchRes.status} ${searchRes.statusText}`);
     }
 
     const searchData = await searchRes.json();
@@ -103,7 +103,7 @@ export class GoogleDriveService {
     });
 
     if (!createRes.ok) {
-      throw new Error(`Erro ao criar pasta "${name}" no Drive: ${createRes.statusText}`);
+      throw new Error(`Erro ao criar pasta "${name}" no Drive: ${createRes.status} ${createRes.statusText}`);
     }
 
     const createData = await createRes.json();
@@ -131,7 +131,7 @@ export class GoogleDriveService {
       );
       if (!searchRes.ok) {
         if (parentId === dataFolderId) {
-          throw new Error(`Erro ao buscar arquivo no Drive: ${searchRes.statusText}`);
+          throw new Error(`Erro ao buscar arquivo no Drive: ${searchRes.status} ${searchRes.statusText}`);
         }
         continue;
       }
@@ -181,7 +181,7 @@ export class GoogleDriveService {
     );
 
     if (!downloadRes.ok) {
-      throw new Error(`Erro ao baixar arquivo do Drive: ${downloadRes.statusText}`);
+      throw new Error(`Erro ao baixar arquivo do Drive: ${downloadRes.status} ${downloadRes.statusText}`);
     }
 
     const data: UserLibraryData = await downloadRes.json();
@@ -237,7 +237,7 @@ export class GoogleDriveService {
         }
       );
       if (!updateRes.ok) {
-        throw new Error(`Erro ao atualizar arquivo no Drive: ${updateRes.statusText}`);
+        throw new Error(`Erro ao atualizar arquivo no Drive: ${updateRes.status} ${updateRes.statusText}`);
       }
     } else {
       // Cria novo arquivo via multipart
@@ -273,7 +273,7 @@ export class GoogleDriveService {
       );
 
       if (!createRes.ok) {
-        throw new Error(`Erro ao criar arquivo no Drive: ${createRes.statusText}`);
+        throw new Error(`Erro ao criar arquivo no Drive: ${createRes.status} ${createRes.statusText}`);
       }
 
       const createData = await createRes.json();

@@ -97,7 +97,13 @@ class GoogleAuthService {
           if (this.state.expiresAt) localStorage.setItem('bib_exp', String(this.state.expiresAt));
           localStorage.setItem('bib_mock', String(this.state.isMock));
         } else {
-          for (const key of STORAGE_KEYS) localStorage.removeItem(key);
+          // bib_user sobrevive enquanto há usuário lembrado (savedUser) —
+          // é a base do re-login silencioso na próxima abertura. Só sai
+          // junto quando savedUser é null (logout explícito).
+          const keys: readonly string[] = this.savedUser
+            ? ['bib_token', 'bib_exp', 'bib_mock']
+            : STORAGE_KEYS;
+          for (const key of keys) localStorage.removeItem(key);
         }
       } catch {
         // storage quota
@@ -223,16 +229,31 @@ class GoogleAuthService {
    * do navegador estiver viva e o consentimento já tiver sido dado.
    * Falha → false (aí sim o login manual é necessário).
    */
-  public trySilentLogin(): Promise<boolean> {
+  public trySilentLogin(opts: { force?: boolean } = {}): Promise<boolean> {
     if (this.silentPromise) return this.silentPromise;
-    this.silentPromise = this.doSilentLogin().finally(() => {
+    this.silentPromise = this.doSilentLogin(opts.force ?? false).finally(() => {
       this.silentPromise = null;
     });
     return this.silentPromise;
   }
 
-  private async doSilentLogin(): Promise<boolean> {
-    if (this.state.isAuthenticated && !this.isTokenExpired()) return true;
+  /**
+   * O token foi recusado pelo Google de forma definitiva (401/403 — revogado
+   * ou emitido com consentimento antigo sem drive.file). Derruba a sessão pra
+   * UI pedir login manual de verdade; o usuário lembrado continua salvo.
+   */
+  public dropSession(): void {
+    this.updateState({
+      isAuthenticated: false,
+      user: null,
+      accessToken: null,
+      expiresAt: null,
+      isMock: false,
+    });
+  }
+
+  private async doSilentLogin(force: boolean): Promise<boolean> {
+    if (!force && this.state.isAuthenticated && !this.isTokenExpired()) return true;
     if (!this.savedUser) return false;
 
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
@@ -255,7 +276,7 @@ class GoogleAuthService {
     if (!google) return false;
 
     this.ensureTokenClient(google, clientId);
-    return new Promise((resolve) => {
+    const granted = await new Promise<boolean>((resolve) => {
       this.pendingResolve = resolve;
       try {
         this.tokenClient.requestAccessToken({ prompt: '' });
@@ -264,6 +285,11 @@ class GoogleAuthService {
         resolve(false);
       }
     });
+    // Token morto e o grant silencioso não rolou (sessão Google caiu ou
+    // consentimento revogado): volta pra "desconectada" em vez de ficar
+    // autenticada com um token que o Drive recusa em toda chamada.
+    if (!granted && this.isTokenExpired()) this.dropSession();
+    return granted;
   }
 
   public logout(): void {

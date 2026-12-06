@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { syncManager } from '../core/storage/sync-manager';
 import { driveService } from '../core/storage/drive';
+import { authService } from '../core/auth/google-auth';
 import {
   putBooksBatch,
   putDiaryBatch,
@@ -18,6 +19,9 @@ vi.mock('../core/auth/google-auth', () => ({
       user: { id: 'user-1', name: 'Teste' },
     })),
     subscribe: vi.fn(() => () => {}),
+    isTokenExpired: vi.fn(() => false),
+    trySilentLogin: vi.fn(async () => true),
+    dropSession: vi.fn(),
   },
 }));
 
@@ -264,6 +268,42 @@ describe('Sync — exclusão de citações (tombstones)', () => {
     await syncManager.pullFromDriveQuietly();
     const b = syncManager.getBooks()[0];
     expect(b.citacoes?.[0]?.text).toBe('editada');
+  });
+});
+
+describe('Sync — token recusado pelo Drive', () => {
+  it('401 → força grant novo e tenta de novo UMA vez (sem toast de falha)', async () => {
+    await syncManager.initialize();
+    mockDownload
+      .mockRejectedValueOnce(new Error('Erro ao baixar arquivo do Drive: 401 Unauthorized'))
+      .mockResolvedValue({ books: [local({ id: 'r1', title: 'Remoto' })], diary: [] } as any);
+
+    await syncManager.pullFromDriveQuietly();
+
+    expect(mockDownload).toHaveBeenCalledTimes(2);
+    expect(authService.trySilentLogin).toHaveBeenCalledWith({ force: true });
+    expect(authService.dropSession).not.toHaveBeenCalled();
+    expect(syncManager.getBooks()[0].id).toBe('r1');
+  });
+
+  it('401 persistente (grant novo também recusado) → derruba a sessão pro login manual', async () => {
+    await syncManager.initialize();
+    mockDownload.mockRejectedValue(new Error('Erro ao baixar arquivo do Drive: 401 Unauthorized'));
+
+    await syncManager.pullFromDriveQuietly();
+
+    expect(mockDownload).toHaveBeenCalledTimes(2);
+    expect(authService.dropSession).toHaveBeenCalled();
+  });
+
+  it('erro não-auth (rede/500) → não tenta renovar token nem derruba sessão', async () => {
+    await syncManager.initialize();
+    mockDownload.mockRejectedValue(new Error('Erro ao baixar arquivo do Drive: 500'));
+
+    await syncManager.pullFromDriveQuietly();
+
+    expect(mockDownload).toHaveBeenCalledTimes(1);
+    expect(authService.dropSession).not.toHaveBeenCalled();
   });
 });
 
