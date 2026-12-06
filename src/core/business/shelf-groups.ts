@@ -41,6 +41,16 @@ export function groupShelfByStatusAndGenre(
 
   return SHELF_STATUS_ORDER.map((status) => {
     const list = filtered.filter((b) => b.status === status);
+
+    // "Lendo agora" fica em faixa única — poucos livros por natureza,
+    // separar por gênero só fragmentaria a prateleira
+    if (status === 'Lendo') {
+      return {
+        status,
+        groups: list.length ? [{ genre: 'Todos', books: list }] : [],
+      };
+    }
+
     const byGenre = new Map<string, Book[]>();
     for (const b of list) {
       const key = normalizeGenre(b.genero)?.trim() || SEM_GENERO;
