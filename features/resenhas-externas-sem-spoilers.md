@@ -38,3 +38,7 @@ Permitir consultar uma resenha de terceiros para decidir se um livro interessa, 
 ## Decisao pendente antes da implementacao
 
 - Escolher e validar uma fonte licenciada para texto/trechos. A exigencia "resenha completa embutida em todos os livros" depende de direitos e suporte externo e nao pode ser garantida por uma busca generica.
+
+## Validacao de fonte (registrada na implementacao)
+
+Verificado em dez/2025: **nao existe API publica/licenciada que entregue texto de resenhas de leitores embutivel num PWA estatico** — Open Library expoe apenas notas agregadas (`ratings.json`, sem corpo); Goodreads encerrou a API publica em 2020; Google Books devolve `averageRating`/`ratingsCount` sem resenhas; StoryGraph nao tem API publica. Por isso a entrega segue o caminho de fallback da propria spec: adaptador `src/core/business/external-reviews.ts` com provedores de **link de busca identificado** (StoryGraph — com ISBN quando disponivel, Goodreads, busca geral), secao "Resenhas de leitores" sob demanda no `BookModal`, aviso permanente de possiveis spoilers e renderizacao de `body`/`excerpt` como texto puro caso um provedor licenciado real entre depois. O criterio de leitura embutida fica pendente ate surgir fonte autorizada — limitacao externa, nao do app.

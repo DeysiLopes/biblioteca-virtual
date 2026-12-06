@@ -5,6 +5,7 @@ import { getBookFallback, hideTinyCover } from './BookCard';
 import { useBookCoverUrl } from '../../hooks/useBookCoverUrl';
 import { topQueuePosition } from '../../core/business/queue';
 import { shareBook, showToast } from '../../core/business/share';
+import { ExternalReviews } from './ExternalReviews';
 
 interface BookModalProps {
   book: Book;
@@ -395,6 +396,9 @@ export const BookModal: React.FC<BookModalProps> = ({
             ))}
           </div>
         </div>
+
+        {/* Resenhas de leitores — busca externa sob demanda, separada da resenha pessoal */}
+        <ExternalReviews book={book} />
 
         {/* Comentários */}
         <div className="field" style={{ marginTop: 12 }}>
