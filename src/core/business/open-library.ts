@@ -77,7 +77,11 @@ export function applyMetadata(
   if (!book.idioma?.trim() && meta.idioma) updates.idioma = meta.idioma;
   if (!book.formato?.trim() && meta.formato) updates.formato = meta.formato;
   if (!Object.keys(updates).length) return null;
-  return { ...book, ...updates, updatedAt: Date.now() };
+  // Sem bump de updatedAt: metadado enriquecido não é edição da pessoa.
+  // Se o relógio subir aqui, o merge LWW passa a tratar a cópia
+  // enriquecida como "mais nova" e pisa em mudanças reais feitas no
+  // outro aparelho (ex.: status "Abandonado" no celular).
+  return { ...book, ...updates };
 }
 
 /** Erro lançado quando a Open Library limita as requisições (HTTP 429). */

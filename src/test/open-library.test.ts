@@ -203,6 +203,15 @@ describe('Enriquecimento automático (needsMetadata/applyMetadata)', () => {
     expect(updated?.author).toBe('Machado de Assis');
   });
 
+  it('applyMetadata: NÃO altera updatedAt — metadado não é edição da pessoa', () => {
+    // Se o enriquecimento bumpasse o relógio, o merge LWW trataria a cópia
+    // enriquecida como "mais nova" e pisaria em edições reais do outro
+    // aparelho (status "Abandonado" marcado no celular, por exemplo)
+    const comRelogio = { ...baseBook, updatedAt: 111 };
+    const updated = applyMetadata(comRelogio, { isbn: '9788535902778' });
+    expect(updated?.updatedAt).toBe(111);
+  });
+
   it('findMetadataForBook: com ISBN e sem capa consulta a edição por ISBN', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(
       jsonResponse({ title: 'X', authors: [], covers: [55] })

@@ -394,3 +394,79 @@ describe('Sync — convergência (aparelho contribui de volta)', () => {
     expect(await getMetaValue('pendingPush')).toBe(false);
   });
 });
+
+describe('Sync — hierarquia de merge', () => {
+  it('empate de updatedAt: no desktop o remoto vence (pode ser o celular)', async () => {
+    await putBooksBatch([
+      local({ id: 't1', title: 'Empatado', status: 'Lendo', updatedAt: 500 }),
+    ]);
+    await syncManager.initialize();
+
+    mockDownload.mockResolvedValue({
+      books: [
+        { id: 't1', title: 'Empatado', status: 'Abandonado', updatedAt: 500 },
+      ],
+      diary: [],
+    } as any);
+
+    await syncManager.pullFromDriveQuietly();
+    expect(syncManager.getBooks()[0].status).toBe('Abandonado');
+  });
+
+  it('empate de updatedAt: no celular o LOCAL vence (aparelho principal)', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 13)' });
+    try {
+      await putBooksBatch([
+        local({ id: 't2', title: 'Empatado', status: 'Abandonado', updatedAt: 500 }),
+      ]);
+      await syncManager.initialize();
+
+      mockDownload.mockResolvedValue({
+        books: [
+          { id: 't2', title: 'Empatado', status: 'Lendo', updatedAt: 500 },
+        ],
+        diary: [],
+      } as any);
+
+      await syncManager.pullFromDriveQuietly();
+      expect(syncManager.getBooks()[0].status).toBe('Abandonado');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('edição real mais nova do celular vence registro enriquecido no Edge', async () => {
+    // Cenário do bug: celular marcou "Abandonado" às T1=200; o Edge tinha
+    // o livro enriquecido mas com updatedAt antigo T0=100 (enriquecimento
+    // não bumpa mais o relógio). O remoto só é "mais novo" de verdade
+    // quando alguém editou de fato — metadado não conta.
+    await putBooksBatch([
+      local({
+        id: 'bell',
+        title: 'Belladonna',
+        status: 'Abandonado',
+        updatedAt: 200,
+      }),
+    ]);
+    await syncManager.initialize();
+
+    mockDownload.mockResolvedValue({
+      books: [
+        {
+          id: 'bell',
+          title: 'Belladonna',
+          status: 'Lendo',
+          codigo_isbn: '9786555658385',
+          updatedAt: 100,
+        },
+      ],
+      diary: [],
+    } as any);
+
+    await syncManager.pullFromDriveQuietly();
+    const b = syncManager.getBooks()[0];
+    expect(b.status).toBe('Abandonado');
+    // e o ISBN do Edge ainda é herdado no merge
+    expect(b.codigo_isbn).toBe('9786555658385');
+  });
+});

@@ -87,6 +87,20 @@ function mergeCitacoes(
   };
 }
 
+/**
+ * O PWA do celular/tablet é o aparelho principal da usuária: em empate de
+ * `updatedAt`, o merge em qualquer dispositivo prefere a versão que veio
+ * do celular — lá o local vence o empate; nos outros, o remoto (que pode
+ * ser o celular) vence. Empates são raros (mesmo ms), mas quando
+ * acontecem resolvem sempre a favor do mobile.
+ */
+function isMobileDevice(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent ?? '')
+  );
+}
+
 const normKey = (s?: string | null) =>
   (s || '')
     .normalize('NFD')
@@ -205,7 +219,9 @@ export class LibrarySyncManager {
     });
 
     // Salvar e fechar o app em <800ms perdia o push pra sempre: ao esconder
-    // a página com um push pendente no debounce, dispara na hora
+    // a página com um push pendente no debounce, dispara na hora.
+    // Ao voltar pra aba (ou reconectar), puxa o Drive — é assim que o
+    // Edge vê as mudanças feitas no celular sem clicar em Sync.
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden' && syncTimer) {
@@ -213,8 +229,20 @@ export class LibrarySyncManager {
           syncTimer = null;
           void this.pushNow();
         }
+        if (document.visibilityState === 'visible') void this.pullIfStale();
       });
     }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => void this.pullIfStale());
+    }
+  }
+
+  /** Pull barato ao refocar a aba — no máximo 1x por minuto. */
+  private lastPullAt = 0;
+  private async pullIfStale(): Promise<void> {
+    if (this.isSyncing || Date.now() - this.lastPullAt < 60_000) return;
+    this.lastPullAt = Date.now();
+    await this.pullFromDriveQuietly();
   }
 
   /** Registrado pela interface: decide se limpa o local antes do 1º sync. */
@@ -400,10 +428,14 @@ export class LibrarySyncManager {
           }
           if (!local) {
             mergedBooksMap.set(dbBook.id, dbBook);
-          } else if ((dbBook.updatedAt || 0) >= (local.updatedAt || 0)) {
+          } else if (
+            (dbBook.updatedAt || 0) > (local.updatedAt || 0) ||
+            ((dbBook.updatedAt || 0) === (local.updatedAt || 0) && !isMobileDevice())
+          ) {
             mergedBooksMap.set(dbBook.id, mergeBookFields(local, dbBook));
           } else {
-            // Local mais novo vence, mas fica com o ID do Drive
+            // Local mais novo (ou empate no celular) vence, mas fica com
+            // o ID do Drive
             mergedBooksMap.set(dbBook.id, { ...mergeBookFields(dbBook, local), id: dbBook.id });
             needPush = true;
           }
