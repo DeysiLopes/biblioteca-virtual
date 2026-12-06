@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Book, Citacao } from '../../core/models/book';
 import { saveQuoteToBook, deleteQuoteFromBook } from '../../core/business/quotes';
 import { useSound } from '../../hooks/useSound';
+import { VoiceAssistant } from '../common/VoiceAssistant';
 
 interface CitacoesModalProps {
   book: Book;
@@ -242,6 +243,7 @@ export const CitacoesModal: React.FC<CitacoesModalProps> = ({
                 onKeyDown={(e) => playTypewriterKey(e.key === 'Enter')}
               />
             </div>
+            <VoiceAssistant text={editText} onText={handleTyping} />
 
             <div
               className="row"

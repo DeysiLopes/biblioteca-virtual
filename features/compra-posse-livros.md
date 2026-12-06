@@ -1,0 +1,44 @@
+# Feature futura: links para adquirir livros e priorizar os que ja tenho
+
+## Objetivo e ordem
+
+Ajudar a escolher primeiro um livro que a pessoa ja possui em "Quero ler" e, depois, sugerir livros da fila que ainda precisariam ser adquiridos. No painel do livro, oferecer caminho para comprar a edicao fisica (preferencialmente capa comum); se nao houver link confiavel para ela, oferecer a pagina do e-book no Kindle+ quando a elegibilidade for comprovada, ou um link para comprar a versao digital. **Sem LLM para links, posse ou recomendacoes**: usar dados marcados pela pessoa, regras locais e fontes comerciais autorizadas. Entrega de baixa prioridade, **apos** a pesquisa profunda opcional do backlog em `features/ordem-de-implementacao.md`, que tambem fica para depois das prioridades 1 a 5.
+
+## Regras inegociaveis
+
+- Nao inferir que a pessoa comprou um livro por ele estar em "Lido", "Lendo" ou "Quero ler", por ter paginas lidas, por existir capa/ISBN, nem pelo `Book.formato` (formato bibliografico nao e prova de posse). Para todos os livros antigos, os novos campos comecam como **nao informados**, nunca como "nao comprei".
+- Distinguir **"ja tenho"** de **"comprei"**: um livro emprestado ou presenteado pode estar disponivel para ler sem ter sido comprado. Perguntar e salvar ambos separadamente, e registrar se a copia que a pessoa tem e fisica, digital ou ambas. Nao exigir marcar posse para cadastrar livros ou usar o scan de reels.
+- Para links de compra, ISBN/ASIN so serve para a edicao exata e o formato anunciado. Nao direcionar para outro autor, volume, traducao ou formato como se fosse o mesmo produto. **ISBN de impresso nao identifica automaticamente o e-book ou sua elegibilidade no Kindle+.**
+- Nao afirmar que um livro esta no Kindle+ apenas porque existe pagina Kindle. O catalogo e as condicoes de assinatura podem mudar; "adicionar a biblioteca" ocorre **fora do app**, na Amazon, conforme assinatura/regiao/elegibilidade no momento do acesso. Nao prometer gratuidade, inclusao, estoque ou preco no app sem fonte atual.
+- Nao chamar LLM, nem como fallback, para encontrar links comerciais, decidir se a pessoa ja tem o livro ou classificar a fila. A pesquisa bibliografica com LLM do backlog e uma **feature separada, manual, com consentimento e custo**; o scan de reels com IA continua sendo a funcionalidade principal de adicao.
+- Nao mudar automaticamente status, progresso, diario, `filaPosicao`, genero ou campos pessoais ao clicar em link ou marcar posse. Nao fazer compras, assinaturas ou emprestimos em nome da pessoa.
+
+## Experiencia proposta
+
+- No `BookModal` e no fluxo de edicao do livro, exibir "Ja tenho este livro?" (Sim / Nao / Nao informado); se Sim, perguntar "Comprei?" (Sim / Nao / Nao informado) e "Qual formato tenho?" (Fisico / E-book / Ambos / Nao informado). Se Nao, limpar formato possuido e compra; se Nao informado, manter ambas informacoes desconhecidas. Poder alterar a qualquer momento.
+- Dentro das **indicacoes** da secao "Quero ler", mostrar blocos distintos na ordem: "Leia o que ja tem" -> "Ainda nao informou se tem" -> "Ideias para adquirir". Incluir apenas livros `status: 'Quero ler'`; nao ocultar os desconhecidos nem dizer que precisam ser comprados. Explicar a sugestao de genero/ultima leitura usando a regra de `features/indicacoes-perfil-leitura.md`.
+- Preservar a ordem **global manual** da fila (`filaPosicao`) e as faixas por status/genero: a preferencia por posse vale para os blocos de sugestoes, nao regrava a fila nem muda automaticamente a posicao dos cards. Dentro de cada bloco, aproveitar ranking de leitura existente e usar a ordem manual como criterio de desempate. Se nao houver livros marcados como "ja tenho", nao apresentar grupo vazio como recomendacao.
+- No livro que a pessoa nao tem, mostrar em ordem: "Comprar fisico - capa comum" com produto/edicao verificados; outra edicao fisica somente com identificacao explicita; se nao houver link fisico confiavel, "Ver no Kindle+" **somente se elegibilidade verificada**, senao "Comprar e-book" quando houver pagina digital correspondente. Se nada estiver verificado, oferecer "Pesquisar em loja" claramente identificado como **busca externa, nao produto confirmado**. Nao ocultar compra digital de quem prefere digital; disponibiliza-la como alternativa quando existir.
+- Para livro ja possuido, mostrar o formato informado e manter links de compra como opcao secundaria, sem recomendacao de compra por padrao. Links abrem a loja externa com aviso de que preco, disponibilidade e condicoes sao definidos por ela.
+
+## Modelo de dados e algoritmos sugeridos
+
+1. Evoluir `Book` com campos opcionais sincronizados e exportados: `jaTenho?: boolean | null`, `comprado?: boolean | null`, `formatosQueTenho?: ('fisico' | 'ebook')[] | null` (nomes sugeridos). `null`/ausencia = desconhecido. `jaTenho: true` + `comprado: false` representa emprestimo/presente; `jaTenho: false` limpa `comprado` e formatos. Nao deduzir posse do campo bibliografico `formato`. Incluir campos no backup/CSV e no merge do Drive sem quebrar backups antigos, edicoes concorrentes, ou clientes mobile; nao persistir historico de compra ou conta comercial.
+2. Criar classificacao pura em `src/core/business/` que particiona somente candidatos de "Quero ler" por posse `true`/desconhecido/`false`. Reusar a classificacao deterministica de genero/diario ja implementada na prioridade 3; ordenar dentro de cada bloco sem gravar pontuacao ou prioridade automatica em `Book`.
+3. Usar adaptador de links independente do ranking: para o formato fisico, buscar/validar ISBN da edicao (e indicacao capa comum) em fonte permitida; para e-book/Kindle+, exigir identificador da edicao digital e prova de elegibilidade quando a fonte a fornecer. Guardar fonte, formato, identificador e data da verificacao; invalidar resultado antigo quando editar ISBN/titulo ou quando expirar. A pesquisa de loja por titulo/autor e **fallback rotulado**, nao comprovacao de estoque/edicao/Kindle+.
+4. Nunca fazer scraping nao autorizado, contornar CORS/termos ou inferir elegibilidade do Kindle+ por IA. Se nao houver API oficial/permissao para confirmar o catalogo Kindle+, **nao** exibir selo "Disponivel no Kindle+"; oferecer so link para a busca/pagina oficial com instrucao para conferir o selo na loja. Links externos devem usar HTTPS, URL validada e `rel="noopener noreferrer"`; afiliacao, se existir futuramente, requer aviso claro.
+5. Salvar marcacoes de posse pela versao mais recente do livro via `useLibrary`/`syncManager`, preservando demais dados; confirmar politica de conflito no sync antes de implementar. Retornos de links atrasados apos trocar livro nao podem atualizar a ficha errada. Offline, manter marcacoes/ranking locais e ocultar ou rotular links sem verificacao atual.
+
+## Criterios de aceite
+
+- Biblioteca antiga abre com posse/compra/formato desconhecidos, sem marcar livros existentes como "nao comprados"; livros continuam na mesma secao/status e fila.
+- Em "Quero ler", um livro marcado "ja tenho" aparece antes de um marcado "nao tenho" **nas indicacoes**; desconhecidos ficam identificados entre os grupos, sem oferta de compra baseada em suposicao. A fila manual e os cards nao mudam de ordem por isso.
+- Marcar "tenho, nao comprei, fisico" conserva posse e formato mas nao classifica o livro como comprado; marcar "nao tenho" limpa formatos; a escolha persiste em sync/backup e nao altera diario, resenhas ou progresso.
+- Com ISBN de livro fisico valido, mas sem produto paperback/ebook confirmado, mostrar apenas busca externa claramente rotulada; nao afirmar Kindle+ ou oferecer ISBN fisico como identificador do e-book. Link comprovado de edicao errada e rejeitado.
+- Se a fonte comercial confirmar o produto fisico e a elegibilidade digital, exibir links/formatos corretos; ao retirar a elegibilidade, nao manter selo antigo. Falha da fonte, offline ou ausencia de API nao quebram cadastro, modal ou indicacoes.
+- Testar classificacao com `true`/`false`/desconhecido, formato duplo, conflitos de sync, edicoes diferentes, links obsoletos e respostas fora de ordem. Rodar `npm test`, `npm run build` e, por mudar `Book` compartilhado, `cd mobile && npx tsc --noEmit`.
+
+## Fora do escopo e pendencias
+
+- Sem checkout, consulta de preco em tempo real, historico financeiro, integracao com conta Amazon, alteracao automatica ao voltar da loja, coleta de dados de compra, notificacoes, programa de afiliados ou recomendacao de titulos fora da biblioteca.
+- Antes de implementar, validar fonte autorizada para links de produto e eventual consulta de Kindle+ no Brasil. A pagina oficial informa que o catalogo Kindle+ pode mudar: https://www.amazon.com.br/gp/help/customer/display.html?nodeId=GTQEND3RFAFNLKU5. Sem comprovacao tecnica, o resultado correto e um link de busca para verificacao manual.

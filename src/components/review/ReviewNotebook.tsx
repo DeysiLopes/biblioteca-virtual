@@ -3,6 +3,7 @@ import { Book } from '../../core/models/book';
 import { getBookFallback, hideTinyCover } from '../book/BookCard';
 import { useBookCoverUrl } from '../../hooks/useBookCoverUrl';
 import { useSound } from '../../hooks/useSound';
+import { VoiceAssistant } from '../common/VoiceAssistant';
 
 export interface CoverOrigin {
   left: number;
@@ -153,6 +154,7 @@ export const ReviewNotebook: React.FC<ReviewNotebookProps> = ({
               }}
             />
           </div>
+          <VoiceAssistant text={reviewText} onText={setReviewText} />
 
           <div className="row" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 14 }}>
             <button

@@ -312,6 +312,19 @@
   .ext-review-src{ color:var(--ink2); font-size:11px; }
   .ext-review-text{ width:100%; margin:4px 0 0; color:var(--ink); font-weight:400; font-size:12.5px; }
   .ext-review-excerpt{ color:var(--ink2); font-style:italic; }
+
+  /* ---- ditado + sugestões gramaticais (prioridade 5) ---- */
+  .voice-assist{ margin-top:8px; font:600 12px "Nunito",sans-serif; }
+  .voice-row{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .voice-interim{ color:#8a7758; font-style:italic; font-size:12px; }
+  .voice-note{ color:#8a7758; font-size:11px; }
+  .voice-sugs{ display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+  .voice-sug{
+    display:flex; gap:8px; align-items:center; flex-wrap:wrap;
+    background:oklch(0.94 0.03 80 / 0.7); border:1px solid #d8c9a8;
+    border-radius:8px; padding:5px 10px; color:#3a2c1d;
+  }
+  .voice-sug .link-btn{ color:#7a4e16; font-size:12px; }
   @media(max-width:900px){ .books{ min-height:138px; } .deco{ width:56px; height:106px; } }
   @media(max-width:560px){ .books{ min-height:122px; gap:3px; } .deco{ display:none; } }
 

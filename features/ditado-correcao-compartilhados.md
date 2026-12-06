@@ -31,3 +31,7 @@ Oferecer uma unica capacidade reutilizavel de ditado em pt-BR com sugestoes gram
 ## Decisao e dependencias pendentes
 
 - Escolha tecnica confirmada: somente LanguageTool Core auto-hospedado, documentado em `features/pesquisa-verificador-gramatical-pt-br.md`. Pendem validacao pt-BR, hospedagem Java/HTTPS fora do Cloudflare Pages e consentimento para enviar texto a instancia. Nenhum endpoint remoto existe no app hoje; sem ele, nao declarar a correcao em tempo real pronta.
+
+## Estado da implementacao (dez/2025)
+
+Entregue: core compartilhado `src/core/business/dictation.ts` (acumulo de finais sem duplicata, parcial nunca compromete, contrato de sugestao com intervalo/original/substituicao/motivo, aplicacao validada, orquestrador com debounce+revisao+pausa em falha); adaptador `language-tool.ts` (`POST /v2/check`, endpoint via `meta` `ltEndpoint` ou `VITE_LT_ENDPOINT`, nunca a API publica); hook web `useDictation` (SpeechRecognition, mic por gesto, morre com a tela); `VoiceAssistant` compartilhado plugado no `ReviewNotebook` e no `CitacoesModal`. Ditado funciona onde o navegador oferece reconhecimento. **Pendente**: provisionar a instancia LanguageTool HTTPS e configurar `ltEndpoint` — ate la a UI mostra "Sugestoes gramaticais indisponiveis" e a correcao em tempo real fica declarada como dependente de infra, nao pronta.
