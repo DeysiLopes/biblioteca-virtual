@@ -1,9 +1,17 @@
-import React from 'react';
-import { ActivityIndicator, SectionList, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  SectionList,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { router } from 'expo-router';
 import { BookStatus } from '../../../src/core/models/book';
 import { BookCard } from '../components/BookCard';
 import { useLibraryMobile } from '../lib/library';
+import { authService, AuthState } from '../adapters/google-auth';
 import { colors, spacing } from '../lib/theme';
 
 const SECTIONS: { status: BookStatus; title: string }[] = [
@@ -15,6 +23,28 @@ const SECTIONS: { status: BookStatus; title: string }[] = [
 
 export default function EstanteScreen() {
   const { loaded, byStatus } = useLibraryMobile();
+  const [auth, setAuth] = useState<AuthState>(authService.getAuthState());
+
+  useEffect(() => authService.subscribe(setAuth), []);
+
+  const header = (
+    <View style={styles.topBar}>
+      <Pressable style={styles.addBtn} onPress={() => router.push('/adicionar')}>
+        <Text style={styles.addBtnText}>✚ Adicionar livro</Text>
+      </Pressable>
+      {auth.isAuthenticated ? (
+        <Pressable style={styles.authBtn} onPress={() => authService.logout()}>
+          <Text style={styles.authText} numberOfLines={1}>
+            ☁️ {auth.user?.name ?? 'Google'} · sair
+          </Text>
+        </Pressable>
+      ) : (
+        <Pressable style={styles.authBtn} onPress={() => void authService.login()}>
+          <Text style={styles.authText}>☁️ Conectar Google</Text>
+        </Pressable>
+      )}
+    </View>
+  );
 
   if (!loaded) {
     return (
@@ -31,13 +61,16 @@ export default function EstanteScreen() {
 
   if (sections.length === 0) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.emptyIcon}>🐈‍⬛</Text>
-        <Text style={styles.emptyTitle}>Estante vazia</Text>
-        <Text style={styles.emptyText}>
-          Sua biblioteca ainda não tem livros neste aparelho. Quando o sync com o
-          Google Drive for configurado, seus livros aparecem aqui.
-        </Text>
+      <View style={{ flex: 1 }}>
+        {header}
+        <View style={styles.center}>
+          <Text style={styles.emptyIcon}>🐈‍⬛</Text>
+          <Text style={styles.emptyTitle}>Estante vazia</Text>
+          <Text style={styles.emptyText}>
+            Sua biblioteca ainda não tem livros neste aparelho. Quando o sync com o
+            Google Drive for configurado, seus livros aparecem aqui.
+          </Text>
+        </View>
       </View>
     );
   }
@@ -46,6 +79,7 @@ export default function EstanteScreen() {
     <SectionList
       sections={sections}
       keyExtractor={(book) => book.id}
+      ListHeaderComponent={header}
       renderItem={({ item }) => (
         <BookCard book={item} onPress={() => router.push(`/livro/${item.id}`)} />
       )}
@@ -61,6 +95,29 @@ export default function EstanteScreen() {
 }
 
 const styles = StyleSheet.create({
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  addBtn: {
+    backgroundColor: colors.accent,
+    borderRadius: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 9,
+  },
+  addBtnText: { color: colors.bg, fontWeight: '800', fontSize: 14 },
+  authBtn: {
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.wood,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 9,
+    flexShrink: 1,
+  },
+  authText: { color: colors.ink, fontSize: 13, fontWeight: '600' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
   emptyIcon: { fontSize: 48, marginBottom: spacing.md },
   emptyTitle: { color: colors.ink, fontSize: 20, fontWeight: '700', marginBottom: spacing.sm },

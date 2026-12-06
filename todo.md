@@ -145,9 +145,12 @@ Decisão: Android vira app nativo na Play Store via Expo; **iOS continua usando 
 
 ### Próximos passos
 
-- [ ] Testar no aparelho: `cd mobile && npx expo start` + Expo Go (ou dev build `npx expo run:android`).
-- [ ] Telas restantes: Diário, caderno de resenha, citações/fichário, adicionar livro manual, importar.
-- [ ] Drive sync: criar OAuth client **Android** no Google Cloud (package `com.deysi.biblioteca` + SHA-1 do keystore; `eas credentials` gera o SHA-1). Implementar login real em `adapters/google-auth.ts` via `expo-auth-session` (PKCE) — hoje é stub. Depois adaptar `sync-manager` (precisa adapter `share` + trocar `import.meta.env.DEV` por `__DEV__`).
+- [ ] Testar no aparelho: `cd mobile && npx expo start` + Expo Go (UI funciona; login Google exige dev build, ver abaixo).
+- [x] ~~Adicionar livro manual~~ — tela `/adicionar` com 📷 foto/print (IA → metadados), 🔢 ISBN e ✍️ manual, espelhando o PWA.
+- [x] ~~Login Google real~~ — `adapters/google-auth.ts` implementado: `expo-auth-session` + PKCE → auth code → access + **refresh token no SecureStore**; `trySilentLogin` renova sem tela (meses), `_layout` dispara no mount + a cada 2min (paridade com o PWA). Falta a credencial, ver bloqueio abaixo.
+- [ ] **Bloqueio (sua parte):** criar OAuth client **Android** no Google Cloud (package `com.deysi.biblioteca` + SHA-1 do keystore; `eas credentials` gera o SHA-1) e definir `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` no `mobile/.env`. O redirect `com.googleusercontent.apps.<id>:/oauth2redirect` já é registrado automaticamente pelo `app.config.js` quando a env existe. **Login não funciona no Expo Go** — testar com `npx eas-cli build --profile development --platform android`.
+- [ ] Drive sync: adaptar `sync-manager` depois do login (precisa adapter `share` + trocar `import.meta.env.DEV` por `__DEV__`).
+- [ ] Telas restantes: Diário, caderno de resenha, citações/fichário, importar.
 - [ ] Capas do Drive (`coverFileId`): adapter `cover-cache` com `expo-file-system` quando o sync entrar.
 - [ ] Ícones e splash reais (reusar arte do PWA em `public/icons`).
 - [ ] EAS: `npx eas-cli build --platform android` → AAB → Play Console (conta dev Google Play, US$ 25 uma vez).
