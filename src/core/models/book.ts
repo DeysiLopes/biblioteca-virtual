@@ -33,6 +33,10 @@ export interface Book {
   cover?: string;
   coverFileId?: string; // ID do arquivo da capa em Minha Biblioteca/capas no Drive
   codigo_isbn?: string | null;
+  serieId?: string | null;    // identidade estável da saga (slug do nome)
+  serieNome?: string | null;  // nome de exibição da saga
+  serieOrdem?: number | null; // posição na saga (permite decimal p/ extras)
+  serieTipo?: 'principal' | 'extra' | null;
   readingEpoch?: number;
   filaPosicao?: number | null; // posição na fila "Quero ler" (menor = topo); null/sem valor = fora da fila
   citacoes?: Citacao[];

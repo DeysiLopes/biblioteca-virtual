@@ -45,3 +45,4 @@ Reduzir as cinco escolhas visuais da pagina `/books` a um fluxo de adicao compre
 ## Decisao de produto pendente
 
 - A pesquisa por titulo/autor pode encontrar varias edicoes. Definir limiar de confianca para preenchimento automatico e quais campos exigem revisao (especialmente paginas e ISBN); seguir `todo-isbn.md` antes de automatizar associacoes incertas.
+- Evolucao separada a priorizar em `features/sagas-sequencia-leitura.md`: ao identificar uma serie com fonte confiavel, oferecer inclusao em lote dos volumes confirmados, preservando o scan e o salvamento imediato do primeiro livro. Nao tratar essa evolucao como criterio de aceite da prioridade 2.

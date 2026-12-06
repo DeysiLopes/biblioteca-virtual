@@ -1,9 +1,17 @@
 import { Book } from '../models/book';
 import { DiaryEntry } from '../models/diary';
+import { SagaChoice } from '../models/user-data';
 import { getDashboardEntries } from './dashboard';
 import { normalizeGenre } from './genres';
 import { sortQueue } from './queue';
 import { SEM_GENERO, type ShelfGenreGroup } from './shelf-groups';
+import {
+  continueSagaSuggestions,
+  eligibleQueue,
+  filterByMode,
+  latestRefusalChoice,
+  routeAfterRefusal,
+} from './saga';
 
 const DAY_MS = 86_400_000;
 
@@ -197,23 +205,46 @@ export function nextRecommendations(
   books: Book[],
   diary: DiaryEntry[],
   refDate: number,
-  limit = 3
+  limit = 3,
+  choices: SagaChoice[] = []
 ): Recommendation[] {
   const last = lastReadGenre(books, diary);
-  const ordered = orderedQueue(books, last);
-  const recs: Recommendation[] = ordered.slice(0, limit).map((book) => ({
-    book,
-    reason:
-      typeof book.filaPosicao === 'number'
-        ? 'Está no topo da sua fila'
-        : last && normalizeGenre(book.genero) === last
-          ? `Você leu ${last} recentemente`
-          : 'Próximo da sua fila',
-  }));
+  // Sagas recusadas saem do pool; volumes posteriores ao "Não" ficam de fora
+  const eligible = eligibleQueue(books, choices);
+  let ordered = orderedQueue(eligible, last);
+
+  // "Quer variar de gênero?" decide a rota depois de recusar uma saga:
+  // Sim → outro gênero; Não → mesmo gênero fora da saga; null → rota normal
+  const refusal = latestRefusalChoice(choices);
+  const refBook = refusal ? books.find((b) => b.id === refusal.bookId) : null;
+  if (refBook) {
+    const { mode, genre } = routeAfterRefusal(choices, refBook);
+    ordered = filterByMode(ordered, mode, genre);
+  }
+
+  // "Sim" para continuar entra primeiro mesmo sobre fila manual — a
+  // preferência explícita vence sem regravar filaPosicao
+  const sagaFirst = continueSagaSuggestions(books, choices);
+  const taken = new Set(sagaFirst.map((s) => s.book.id));
+
+  const recs: Recommendation[] = [
+    ...sagaFirst,
+    ...ordered
+      .filter((b) => !taken.has(b.id))
+      .map((book) => ({
+        book,
+        reason:
+          typeof book.filaPosicao === 'number'
+            ? 'Está no topo da sua fila'
+            : last && normalizeGenre(book.genero) === last
+              ? `Você leu ${last} recentemente`
+              : 'Próximo da sua fila',
+      })),
+  ].slice(0, limit);
 
   const concentrated = detectConcentration(books, diary, refDate);
   if (concentrated) {
-    const candidate = varietyQueue(books, diary, refDate, concentrated.genre).find(
+    const candidate = varietyQueue(eligible, diary, refDate, concentrated.genre).find(
       (b) => !recs.some((r) => r.book.id === b.id)
     );
     if (candidate) {

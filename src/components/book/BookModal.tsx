@@ -5,7 +5,9 @@ import { getBookFallback, hideTinyCover } from './BookCard';
 import { useBookCoverUrl } from '../../hooks/useBookCoverUrl';
 import { topQueuePosition } from '../../core/business/queue';
 import { shareBook, showToast } from '../../core/business/share';
+import { applySagaName } from '../../core/business/saga';
 import { ExternalReviews } from './ExternalReviews';
+import { SagaPrompt } from './SagaPrompt';
 
 interface BookModalProps {
   book: Book;
@@ -79,6 +81,11 @@ export const BookModal: React.FC<BookModalProps> = ({
   const [inicio, setInicio] = useState<string>(book.inicio || '');
   const [fim, setFim] = useState<string>(book.fim || '');
   const [comentarios, setComentarios] = useState<string>(book.comentarios || '');
+  const [serieNome, setSerieNome] = useState<string>(book.serieNome || '');
+  const [serieOrdem, setSerieOrdem] = useState<string>(
+    book.serieOrdem != null ? String(book.serieOrdem) : ''
+  );
+  const [serieTipo, setSerieTipo] = useState<string>(book.serieTipo || 'principal');
   const [nota, setNota] = useState<number>(book.nota || 0);
   const [queueTop, setQueueTop] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -95,6 +102,9 @@ export const BookModal: React.FC<BookModalProps> = ({
       setInicio(book.inicio || '');
       setFim(book.fim || '');
       setComentarios(book.comentarios || '');
+      setSerieNome(book.serieNome || '');
+      setSerieOrdem(book.serieOrdem != null ? String(book.serieOrdem) : '');
+      setSerieTipo(book.serieTipo || 'principal');
       setNota(book.nota || 0);
       setQueueTop(false);
     }
@@ -156,6 +166,14 @@ export const BookModal: React.FC<BookModalProps> = ({
         comentarios
       );
       updatedBook.nota = nota;
+      // Saga: nome gera serieId; ordem permite decimal (novellas 2.5)
+      const ordem = serieOrdem.trim() ? parseFloat(serieOrdem) : null;
+      const withSaga = applySagaName(updatedBook, serieNome || null);
+      withSaga.serieOrdem = ordem != null && !Number.isNaN(ordem) ? ordem : null;
+      withSaga.serieTipo = serieNome.trim()
+        ? (serieTipo === 'extra' ? 'extra' : 'principal')
+        : null;
+      Object.assign(updatedBook, withSaga);
       // Fila "Quero ler": marcado como próximo vai pro topo; fora do status, sai da fila
       if (status === 'Quero ler') {
         updatedBook.filaPosicao = queueTop
@@ -288,6 +306,50 @@ export const BookModal: React.FC<BookModalProps> = ({
             </select>
           </div>
         </div>
+
+        {/* Saga: associação manual — nome, ordem e tipo do volume */}
+        <div className="row2" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 12, marginTop: 12 }}>
+          <div className="field">
+            <label htmlFor="bSaga">Saga (opcional):</label>
+            <input
+              id="bSaga"
+              type="text"
+              placeholder="ex.: Crowns of Nyaxia"
+              value={serieNome}
+              onChange={(e) => setSerieNome(e.target.value)}
+              style={{ width: '100%', padding: '8px 10px', borderRadius: 8, background: 'var(--paper2)', color: 'var(--ink)', border: '1px solid var(--line)' }}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="bSagaVol">Volume:</label>
+            <input
+              id="bSagaVol"
+              type="number"
+              step="0.5"
+              min={0}
+              disabled={!serieNome.trim()}
+              value={serieOrdem}
+              onChange={(e) => setSerieOrdem(e.target.value)}
+              style={{ width: '100%', padding: '8px 10px', borderRadius: 8, background: 'var(--paper2)', color: 'var(--ink)', border: '1px solid var(--line)' }}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="bSagaTipo">Tipo:</label>
+            <select
+              id="bSagaTipo"
+              disabled={!serieNome.trim()}
+              value={serieTipo}
+              onChange={(e) => setSerieTipo(e.target.value)}
+              style={{ width: '100%', padding: '8px 10px', borderRadius: 8, background: 'var(--paper2)', color: 'var(--ink)', border: '1px solid var(--line)' }}
+            >
+              <option value="principal">Principal</option>
+              <option value="extra">Extra</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Continuar a saga? — card contextual, não popup */}
+        <SagaPrompt book={book} allBooks={allBooks} />
 
         {/* Na fila "Quero ler" dá para marcá-lo como o próximo a subir
             (equivale a arrastar para o início da prateleira, útil no toque) */}

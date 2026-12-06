@@ -33,12 +33,14 @@ function setup() {
       ({
         books: lib.books,
         diary: [],
+        sagaChoices: [],
         loading: false,
         summary: { hoje: 0, streak: 0, totalLido: 20, totalRegistros: 1, entries: [], week: [] },
         saveBook,
         saveBatch: vi.fn(),
         removeBook: vi.fn(),
         exportBackup: vi.fn(),
+        setSagaAnswer: vi.fn(),
         refreshData: vi.fn(),
       }) as ReturnType<typeof useLibrary>
   );

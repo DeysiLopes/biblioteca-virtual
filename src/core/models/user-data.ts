@@ -13,11 +13,26 @@ export interface DeletedBookTomb {
   ts: number;
 }
 
+/**
+ * Resposta registrada às perguntas de continuação/variação de uma saga.
+ * Sem resposta = ausência do campo (null), não um "Não" presumido.
+ * Vale a decisão com maior updatedAt por saga+livro+epoch.
+ */
+export interface SagaChoice {
+  sagaId: string;
+  bookId: string;
+  epoch?: number;
+  continueSaga?: 0 | 1 | null;
+  varyGenre?: 0 | 1 | null;
+  updatedAt: number;
+}
+
 export interface UserMeta {
   reminder?: { time: string };
   lastSyncAt?: number;
   migratedFromSyncJson?: boolean;
   deletedBooks?: DeletedBookTomb[];
+  sagaChoices?: SagaChoice[];
 }
 
 export interface UserLibraryData {

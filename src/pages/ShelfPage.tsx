@@ -25,7 +25,7 @@ const SHELF_SECTIONS: { status: BookStatus; title: string }[] = [
 ];
 
 export const ShelfPage: React.FC = () => {
-  const { books, diary, summary, saveBook } = useLibrary();
+  const { books, diary, sagaChoices, summary, saveBook } = useLibrary();
 
   const [selectedGenre, setSelectedGenre] = useState<string>('');
   const [selectedAuthor, setSelectedAuthor] = useState<string>('');
@@ -260,6 +260,7 @@ export const ShelfPage: React.FC = () => {
                 <QueueRecommendations
                   books={filteredBooks}
                   diary={diary}
+                  sagaChoices={sagaChoices}
                   onOpenBook={(book) => {
                     setModalRect(null);
                     setActiveBook(book);

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Book } from '../../core/models/book';
 import { DiaryEntry } from '../../core/models/diary';
+import { SagaChoice } from '../../core/models/user-data';
 import {
   nextRecommendations,
   readingProfile,
@@ -8,12 +9,14 @@ import {
   varietyQueue,
   orderedQueue,
 } from '../../core/business/reading-recommendations';
+import { eligibleQueue } from '../../core/business/saga';
 import { normalizeGenre } from '../../core/business/genres';
 import { useBookCoverUrl } from '../../hooks/useBookCoverUrl';
 
 interface Props {
   books: Book[];
   diary: DiaryEntry[];
+  sagaChoices: SagaChoice[];
   onOpenBook: (book: Book) => void;
 }
 
@@ -45,11 +48,13 @@ const RecItem: React.FC<{ book: Book; reason: string; onOpenBook: Props['onOpenB
  * e seletor Parecidos/Para variar. Tudo calculado localmente de books+diary
  * — nada é persistido nem altera a fila manual.
  */
-export const QueueRecommendations: React.FC<Props> = ({ books, diary, onOpenBook }) => {
+export const QueueRecommendations: React.FC<Props> = ({ books, diary, sagaChoices, onOpenBook }) => {
+  // Sagas recusadas ficam fora de toda sugestão (elegíveis, não da fila real)
+  const eligible = useMemo(() => eligibleQueue(books, sagaChoices), [books, sagaChoices]);
   const queue = useMemo(() => orderedQueue(books, null), [books]);
   const recs = useMemo(
-    () => nextRecommendations(books, diary, Date.now()),
-    [books, diary]
+    () => nextRecommendations(books, diary, Date.now(), 3, sagaChoices),
+    [books, diary, sagaChoices]
   );
   const profile = useMemo(
     () => readingProfile(books, diary, Date.now()),
@@ -63,9 +68,9 @@ export const QueueRecommendations: React.FC<Props> = ({ books, diary, onOpenBook
   const suggestions = useMemo(() => {
     if (!picked) return [];
     return mode === 'parecidos'
-      ? similarQueue(picked, books, diary)
-      : varietyQueue(books, diary, Date.now()).filter((b) => b.id !== picked.id);
-  }, [picked, mode, books, diary]);
+      ? similarQueue(picked, eligible, diary)
+      : varietyQueue(eligible, diary, Date.now()).filter((b) => b.id !== picked.id);
+  }, [picked, mode, eligible, diary]);
 
   const topGenres = [...profile.activity30.values()]
     .sort((a, b) => b.days - a.days || b.pages - a.pages)

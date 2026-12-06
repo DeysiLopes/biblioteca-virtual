@@ -1,6 +1,6 @@
 import { Book, Citacao, DeletedCitacao } from '../models/book';
 import { DiaryEntry } from '../models/diary';
-import { UserLibraryData, DeletedBookTomb } from '../models/user-data';
+import { UserLibraryData, DeletedBookTomb, SagaChoice } from '../models/user-data';
 import {
   getAllBooks,
   getAllDiary,
@@ -17,6 +17,7 @@ import { authService } from '../auth/google-auth';
 import { driveService } from './drive';
 import { syncChannel } from '../broadcast/channel';
 import { migrateLegacySyncData } from './migration';
+import { mergeSagaChoices, answerSaga } from '../business/saga';
 import { showToast } from '../business/share';
 
 let syncTimer: any = null;
@@ -161,6 +162,7 @@ export class LibrarySyncManager {
   private inMemoryBooks: Book[] = [];
   private inMemoryDiary: DiaryEntry[] = [];
   private deletedBooks: DeletedBookTomb[] = [];
+  private sagaChoices: SagaChoice[] = [];
   private isLoaded: boolean = false;
   private isSyncing: boolean = false;
   /** Há mudanças locais que ainda não subiram (push falhou ou app fechou no debounce). */
@@ -230,6 +232,8 @@ export class LibrarySyncManager {
     this.pushDirty = !!(await getMetaValue<boolean>('pendingPush'));
     this.deletedBooks =
       (await getMetaValue<DeletedBookTomb[]>('deletedBooks')) ?? [];
+    this.sagaChoices =
+      (await getMetaValue<SagaChoice[]>('sagaChoices')) ?? [];
 
     // 2. Sincroniza com o Drive agora (se autenticado) e toda vez que o
     // usuário fizer login nesta sessão — sem precisar clicar em nada
@@ -497,6 +501,25 @@ export class LibrarySyncManager {
           });
         }
 
+        // Respostas Sim/Não de saga: união por chave, a mais nova vence;
+        // escolha local que o remoto não tem precisa subir
+        const remoteChoices: SagaChoice[] =
+          driveData.meta?.sagaChoices ?? [];
+        const mergedChoices = mergeSagaChoices(this.sagaChoices, remoteChoices);
+        if (mergedChoices.length !== this.sagaChoices.length) {
+          this.sagaChoices = mergedChoices;
+          await setMetaValue('sagaChoices', this.sagaChoices);
+        }
+        const choiceKey = (c: SagaChoice) =>
+          `${c.sagaId}|${c.bookId}|${c.epoch ?? 0}|${c.updatedAt}`;
+        const remoteChoiceKeys = new Set(remoteChoices.map(choiceKey));
+        if (
+          !needPush &&
+          this.sagaChoices.some((c) => !remoteChoiceKeys.has(choiceKey(c)))
+        ) {
+          needPush = true;
+        }
+
         // Livro local que o Drive desconhece (nem por id nem por identidade)
         // só existe aqui — precisa subir pra convergir
         if (!needPush) {
@@ -601,6 +624,25 @@ export class LibrarySyncManager {
     this.schedulePushToDrive();
   }
 
+  /** Respostas Sim/Não das perguntas de saga (null = sem resposta). */
+  public getSagaChoices(): SagaChoice[] {
+    return this.sagaChoices;
+  }
+
+  /** Grava resposta de continuação/variação e propaga pelo meta. */
+  public async setSagaAnswer(input: {
+    sagaId: string;
+    bookId: string;
+    epoch?: number;
+    continueSaga?: 0 | 1 | null;
+    varyGenre?: 0 | 1 | null;
+  }): Promise<void> {
+    this.sagaChoices = answerSaga(this.sagaChoices, input);
+    await setMetaValue('sagaChoices', this.sagaChoices);
+    syncChannel.broadcast({ type: 'LIBRARY_UPDATED', timestamp: Date.now() });
+    this.schedulePushToDrive();
+  }
+
   public async removeBook(id: string): Promise<void> {
     const book = this.inMemoryBooks.find((b) => b.id === id);
     this.inMemoryBooks = this.inMemoryBooks.filter(b => b.id !== id);
@@ -652,6 +694,7 @@ export class LibrarySyncManager {
       meta: {
         lastSyncAt: Date.now(),
         deletedBooks: this.deletedBooks.length ? this.deletedBooks : undefined,
+        sagaChoices: this.sagaChoices.length ? this.sagaChoices : undefined,
       },
     };
     try {
@@ -702,6 +745,7 @@ export class LibrarySyncManager {
       meta: {
         lastSyncAt: Date.now(),
         deletedBooks: this.deletedBooks.length ? this.deletedBooks : undefined,
+        sagaChoices: this.sagaChoices.length ? this.sagaChoices : undefined,
       },
     };
 
