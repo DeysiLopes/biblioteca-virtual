@@ -1,0 +1,22 @@
+# Ordem de implementacao das novas features
+
+Esta e a fonte de verdade para a prioridade das features propostas em `features/`. Os numeros indicam **ordem de entrega**, nao quais arquivos Markdown ler primeiro. Prioridades 1 e 2 foram definidas pela pessoa usuaria; as restantes foram ordenadas pela complexidade estimada de entrega, da menor para a maior.
+
+| Prioridade | Entrega | Complexidade relativa | Especificacao |
+| --- | --- | --- | --- |
+| 1 | Estante com secoes por status e faixas horizontais por genero | Media: reorganizacao da UI, filtros e preservacao da fila | [Estante por genero](estante-generos.md) |
+| 2 | Adicao unificada e enriquecimento automatico | Alta: fluxos existentes, fila de metadados e sync | [Adicionar livros](adicionar-unificado-enriquecimento.md) |
+| 3 | Resenhas externas sem spoilers na pagina do livro | Media/alta: busca sob demanda e leitor condicionado a fonte autorizada | [Resenhas externas](resenhas-externas-sem-spoilers.md) |
+| 4 | Ditado com sugestoes gramaticais em resenhas e citacoes | Muito alta: core compartilhado, microfone e instancia LanguageTool separada | [Core compartilhado](ditado-correcao-compartilhados.md), [Citacoes](citacoes-por-voz.md), [Resenhas do Diario](resenha-por-voz-correcao.md) |
+
+## Regras da sequencia
+
+1. Preservar o scan de reels com IA como funcionalidade principal do app em todas as prioridades. A prioridade 2 melhora o acesso ao scan e as alternativas de cadastro; nao o substitui por ISBN/titulo.
+2. Na prioridade 1, a pagina ainda rola verticalmente entre Lendo agora, Quero ler, Lidos e Abandonados. Dentro de cada status, as faixas de genero rolam horizontalmente; em Quero ler, preservar a fila global.
+3. Na prioridade 3, validar fonte, permissao de exibicao e possibilidade real de leitura embutida antes de prometer resenha completa no app. Se a fonte nao permitir embed/texto, entregar somente trecho autorizado/link **nao** satisfaz o criterio de leitura embutida; registrar a limitacao e seguir para a proxima prioridade sem bloquear o restante do trabalho.
+4. Na prioridade 4, entregar em sequencia tecnica: regras compartilhadas em `src/core/business/` -> adaptador web de microfone e LanguageTool -> editor de Citacoes -> caderno de resenhas no Diario e em `/caderno/:livroId`. Essa ordem interna representa dependencias de implementacao, nao prioridades independentes nem permissoes para declarar a feature completa antes de funcionar nas duas telas.
+5. `features/pesquisa-verificador-gramatical-pt-br.md` fundamenta a prioridade 4: usar somente LanguageTool Core auto-hospedado. Sem servidor validado, ditado/digitacao continuam possiveis, mas a correcao gramatical em tempo real permanece pendente.
+
+## Criterio de conclusao
+
+Concluir uma prioridade quando os criterios de aceite da especificacao correspondente estiverem verificados. Para a prioridade 4, verificar tanto Citacoes quanto resenhas do Diario; nao contar a pesquisa do verificador nem o ditado isolado como entrega completa.

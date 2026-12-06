@@ -14,17 +14,23 @@ Consulta as fontes oficiais em 2026-12-06. Objetivo: escolher o mecanismo de sug
 - A [politica oficial da API publica](https://dev.languagetool.org/public-http-api.html) diz **"Do not send automated requests"**; recomenda hospedar instancia propria ou obter conta Enterprise. Correcoes automaticas por pausa/debounce sao requisicoes automatizadas. O endpoint publico gratuito `api.languagetool.org/v2/check` **nao pode ser a base** dessa feature, mesmo que responda a um teste manual. A pagina tambem informa limites, ausencia de garantia de disponibilidade e dever de informar sobre tratamento dos textos.
 - Nao usar scraping do site nem servicos de terceiros nao avaliados para contornar essa restricao.
 
-## Alternativa avaliada
+## Decisao: apenas LanguageTool
 
-- [CoGrOO 4](https://github.com/cogroo/cogroo4) e um verificador de gramatica para portugues do OpenOffice/LibreOffice sob Apache 2.0, com nucleo e recursos pt-BR em Java. O README descreve integracao voltada a add-on/Java, nao um endpoint HTTP pronto para o PWA. Exigiria desenvolver e operar um servico adaptador alem do verificador; por isso nao e a primeira escolha. Antes de inverter a decisao, validar manutencao e qualidade com a mesma amostra.
+- Usar somente uma instancia propria do LanguageTool Core para sugestoes gramaticais. Nao integrar segundo verificador nem tentar a API publica gratuita como alternativa quando a instancia falhar.
+
+## Comportamento quando o LanguageTool falhar
+
+1. Diante de timeout, falha de rede, 5xx ou 429, cancelar a requisicao e pausar novas verificacoes por um intervalo de retentativa; nao consultar outro provedor.
+2. Manter o texto e a revisao atuais; descartar respostas atrasadas e validar intervalo/original antes de oferecer uma sugestao.
+3. Sem servidor, sem consentimento ou durante falha, manter digitacao/ditado quando o navegador permitir e sinalizar "Sugestoes gramaticais indisponiveis". Correcao ortografica nativa pode ajudar, mas **nao** substitui o verificador gramatical.
 
 ## Validacoes antes da implementacao completa
 
-1. Medir com textos sinteticos pt-BR (concordancia, acentos, pontuacao, nomes proprios e citacoes literais) a qualidade, falsos positivos, tempo de resposta e tamanho de cada requisicao do LanguageTool open source.
-2. Escolher hospedagem Java HTTPS, custo, protecao contra abuso, politicas de logs/retencao e consentimento para resenhas/citacoes; testar CORS em `biblioteca-virtual.pages.dev` e em dispositivos reais. Nenhuma credencial privada deve ir ao bundle Vite.
+1. Medir com textos sinteticos pt-BR (concordancia, acentos, pontuacao, nomes proprios e citacoes literais) a qualidade, falsos positivos, tempo de resposta e tamanho de cada requisicao do LanguageTool.
+2. Escolher hospedagem Java HTTPS da instancia, custo, protecao contra abuso, politicas de logs/retencao e consentimento para resenhas/citacoes; testar CORS em `biblioteca-virtual.pages.dev` e em dispositivos reais. Nenhuma credencial privada deve ir ao bundle Vite.
 3. Verificar no contrato/resposta da versao instalada o mapeamento de posicoes em texto Unicode e a qualidade com `language=pt-BR` antes de aplicar substituicoes em um `textarea`.
-4. Definir fallback: sem servidor ou sem consentimento, continuar digitando/ditando quando o navegador permitir; mostrar que as sugestoes gramaticais estao indisponiveis. Nao chamar isso de correcao em tempo real concluida.
+4. Testar indisponibilidade, timeout, 429 e retomada sem perder texto ou bloquear o editor; nao enviar textos pessoais da biblioteca real durante a validacao.
 
 ## Resultado
 
-Verificador escolhido para a especificacao: **LanguageTool Core, auto-hospedado em servidor separado**, sem LLM. Pendente: hospedagem, consentimento e validacao pratica com amostra pt-BR. Nao usar a API publica gratuita como backend de producao.
+Unico verificador escolhido: **LanguageTool Core auto-hospedado**, sem LLM. Sem ele, editor e ditado continuam operantes, mas gramatica em tempo real fica indisponivel. Pendente: hospedagem, consentimento e validacao pratica com amostra pt-BR. Nao usar a API publica gratuita como backend de producao.
