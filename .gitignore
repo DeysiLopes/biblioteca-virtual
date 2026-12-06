@@ -19,3 +19,4 @@ identidade-visual/photo_*.jpg
 
 # Cache local do wrangler dev (Workers)
 .wrangler/
+tsconfig.tsbuildinfo

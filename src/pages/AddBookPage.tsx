@@ -3,18 +3,36 @@ import { useNavigate } from 'react-router-dom';
 import { useLibrary } from '../hooks/useLibrary';
 import { Book, BookStatus } from '../core/models/book';
 import {
-  fetchBookByISBN,
-  findMetadataForBook,
   applyMetadata,
   needsMetadata,
   OpenLibraryRateLimitError,
   type OpenLibrarySearchResult,
 } from '../core/business/open-library';
+import {
+  fetchBookByISBN,
+  findMetadataForBook,
+  type BookMetadata,
+} from '../core/business/book-metadata';
 import { importBooksContent } from '../core/business/csv-parser';
 import { downloadBooksCSV } from '../core/business/csv-export';
 import { ensureCoverCached } from '../core/storage/cover-cache';
 import { ReelScanner } from '../components/scan/ReelScanner';
 import { ScannedBook } from '../core/business/llm/types';
+import { extractFramesFromImageBlob } from '../core/business/llm/frames';
+import { extractBooksFromFrames, loadLLMConfig } from '../core/business/llm/extract';
+
+/** Lista em pt-BR os campos que o enriquecimento preencheu (before → after). */
+function appliedFields(before: Book, after: Book): string[] {
+  const fields: string[] = [];
+  if (!before.codigo_isbn && after.codigo_isbn) fields.push('ISBN');
+  if (!before.cover && after.cover) fields.push('capa');
+  if (!before.paginas && after.paginas) fields.push(`${after.paginas} páginas`);
+  if (!before.author?.trim() && after.author?.trim()) fields.push(`autor (${after.author})`);
+  if (!before.genero && after.genero) fields.push(`gênero (${after.genero})`);
+  if (!before.idioma && after.idioma) fields.push(`idioma (${after.idioma})`);
+  if (!before.formato && after.formato) fields.push(`formato (${after.formato})`);
+  return fields;
+}
 
 export const AddBookPage: React.FC = () => {
   const navigate = useNavigate();
@@ -36,6 +54,10 @@ export const AddBookPage: React.FC = () => {
   const [codigoIsbn, setCodigoIsbn] = useState('');
   const [comentarios, setComentarios] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // Scan por foto/print — último recurso antes de digitar manual
+  const [photoScanning, setPhotoScanning] = useState(false);
+  const [photoCandidates, setPhotoCandidates] = useState<ScannedBook[]>([]);
 
   // Enriquecimento em lote (ISBN + capa via Open Library)
   const [enriching, setEnriching] = useState(false);
@@ -78,22 +100,83 @@ export const AddBookPage: React.FC = () => {
     if (!isbnInput.trim()) return;
 
     setIsbnLoading(true);
-    setIsbnMessage(null);
+    setIsbnMessage('Buscando na Open Library…');
 
-    const result = await fetchBookByISBN(isbnInput);
+    const result = await fetchBookByISBN(isbnInput, (source) =>
+      setIsbnMessage(`Buscando no ${source}…`)
+    );
     setIsbnLoading(false);
 
     if (result) {
-      setTitle(result.title);
-      setAuthor(result.author);
+      if (result.title) setTitle(result.title);
+      if (result.author) setAuthor(result.author);
       if (result.paginas) setPaginas(result.paginas);
       if (result.cover) setCover(result.cover);
       if (result.isbn) setCodigoIsbn(result.isbn);
-      setIsbnMessage('Metadados encontrados com sucesso! Confira e salve abaixo.');
+      setIsbnMessage(`Metadados encontrados no ${result.source}! Confira e salve abaixo.`);
       setTab('manual');
     } else {
-      setIsbnMessage('ISBN não encontrado na Open Library. Você pode preencher os campos manualmente.');
+      setIsbnMessage('ISBN não encontrado na Open Library nem no Google Books. Você pode preencher os campos manualmente.');
       setTab('manual');
+    }
+  };
+
+  /** Preenche o form a partir de um candidato identificado por foto + fontes de metadados. */
+  const applyPhotoCandidate = async (candidate: ScannedBook) => {
+    setTitle(candidate.title);
+    if (candidate.author) setAuthor(candidate.author);
+    setIsbnMessage(`Identifiquei "${candidate.title}" — completando capa e metadados…`);
+    try {
+      const meta = await findMetadataForBook({
+        title: candidate.title,
+        author: candidate.author || '',
+      } as Book);
+      if (meta) {
+        if (meta.cover) setCover(meta.cover);
+        if (meta.isbn) setCodigoIsbn(meta.isbn);
+        if (meta.paginas) setPaginas(meta.paginas);
+        if (meta.genero) setGenero(meta.genero);
+        setIsbnMessage(`✨ "${candidate.title}" identificado — metadados do ${meta.source}. Confira e salve.`);
+      } else {
+        setIsbnMessage(`"${candidate.title}" identificado — complete o que faltar e salve.`);
+      }
+    } catch {
+      setIsbnMessage(`"${candidate.title}" identificado — complete o que faltar e salve.`);
+    }
+    setPhotoCandidates([]);
+  };
+
+  const handlePhotoScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setPhotoScanning(true);
+    setPhotoCandidates([]);
+    setIsbnMessage('Analisando a imagem com a IA…');
+    try {
+      const config = await loadLLMConfig();
+      if (!config.apiKey.trim()) {
+        setIsbnMessage('Configure uma API key de LLM na aba "🎬 Scan de reel" para identificar por foto.');
+        return;
+      }
+      const frames = await extractFramesFromImageBlob(file);
+      const candidates = await extractBooksFromFrames(config, frames);
+      if (!candidates.length) {
+        setIsbnMessage('A IA não identificou livro nessa imagem — tente uma foto mais nítida ou preencha manualmente.');
+        return;
+      }
+      if (candidates.length === 1) {
+        await applyPhotoCandidate(candidates[0]);
+      } else {
+        setPhotoCandidates(candidates);
+        setIsbnMessage(`Achei ${candidates.length} livros na imagem — toca no certo pra preencher.`);
+      }
+    } catch (err) {
+      console.error('Erro no scan por foto:', err);
+      setIsbnMessage('Não consegui ler a imagem — preencha manualmente ou tenta outra foto.');
+    } finally {
+      setPhotoScanning(false);
     }
   };
 
@@ -123,16 +206,26 @@ export const AddBookPage: React.FC = () => {
     };
 
     try {
-      // Busca ISBN/capa na Open Library antes de salvar (best-effort)
+      // Busca ISBN/capa nas fontes de metadados antes de salvar (best-effort)
       let enriched = newBook;
+      let meta: BookMetadata | null = null;
       try {
-        const meta = await findMetadataForBook(newBook);
+        meta = await findMetadataForBook(newBook);
         enriched = applyMetadata(newBook, meta) || newBook;
       } catch {
         // rede indisponível não impede o cadastro
       }
       await saveBook(enriched);
-      alert(`Livro "${title}" adicionado com sucesso!`);
+
+      // Mostra o que o enriquecimento aplicou — antes era silencioso e
+      // parecia que o livro "aparecia do nada" em segundo plano.
+      const applied = appliedFields(newBook, enriched);
+      const suffix = applied.length && meta?.source
+        ? `\n✨ Encontrei no ${meta.source} e apliquei: ${applied.join(', ')}.`
+        : applied.length
+          ? `\n✨ Metadados aplicados: ${applied.join(', ')}.`
+          : '';
+      alert(`Livro "${title}" adicionado com sucesso!${suffix}`);
       navigate('/estante');
     } catch (err) {
       console.error('Erro ao adicionar livro:', err);
@@ -415,6 +508,60 @@ export const AddBookPage: React.FC = () => {
             gap: 14,
           }}
         >
+          {/* Identificar por foto/print — último recurso antes de digitar */}
+          <div
+            style={{
+              border: '1px dashed var(--line)',
+              borderRadius: 10,
+              padding: '12px 14px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <label
+              style={{
+                padding: '8px 14px',
+                borderRadius: 8,
+                background: photoScanning ? 'var(--line)' : 'var(--accent)',
+                color: '#17100f',
+                fontWeight: 700,
+                fontSize: 14,
+                cursor: photoScanning ? 'default' : 'pointer',
+              }}
+            >
+              {photoScanning ? 'Lendo a imagem…' : '📷 Identificar por foto/print'}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={photoScanning}
+                onChange={handlePhotoScan}
+                style={{ display: 'none' }}
+              />
+            </label>
+            <span style={{ fontSize: 13, color: 'var(--ink2)', flex: 1, minWidth: 180 }}>
+              Foto da capa ou print de uma recomendação — a IA preenche o formulário.
+            </span>
+          </div>
+
+          {photoCandidates.length > 0 && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {photoCandidates.map((c, i) => (
+                <button
+                  key={`${c.title}-${i}`}
+                  type="button"
+                  className="pill"
+                  onClick={() => applyPhotoCandidate(c)}
+                  style={{ fontSize: 13 }}
+                >
+                  {c.title}
+                  {c.author ? ` — ${c.author}` : ''}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="field">
             <label htmlFor="mTitle" style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
               Título do livro *:

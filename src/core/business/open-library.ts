@@ -126,7 +126,7 @@ function pickBestIsbn(isbns: string[] | undefined): string | undefined {
   );
 }
 
-function titlesMatch(a: string, b: string): boolean {
+export function titlesMatch(a: string, b: string): boolean {
   const na = normalizeTitle(a);
   const nb = normalizeTitle(b);
   if (!na || !nb) return false;

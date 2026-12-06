@@ -131,6 +131,47 @@ Também avaliar a captura de recomendações por links de Instagram Reels/TikTok
 
 O app deve continuar sendo um PWA estático no GitHub Pages, com IndexedDB e sincronização opcional pelo GitHub. Não introduzir um backend sem avaliar a necessidade e obter aprovação.
 
+## App mobile React Native — `mobile/` (em andamento)
+
+Decisão: Android vira app nativo na Play Store via Expo; **iOS continua usando o PWA** (sem App Store). O PWA web não muda — `mobile/` é projeto separado que compartilha `src/core/` via Metro `watchFolders` + redirects pra adapters nativos (ver seção mobile do `AGENTS.md`).
+
+### ✅ Feito (scaffold na branch `feature/react-native`)
+
+- Expo SDK 57 + RN 0.86 + Expo Router em `mobile/` (`src/app/`: Estante + detalhe do livro).
+- `metro.config.js`: `watchFolders ../src` + `resolveRequest` redirecionando `storage/idb`→`adapters/idb.ts` (AsyncStorage, mesma API do IndexedDB, inclusive `persistBookAndDiaryAtomic`), `auth/google-auth`, `broadcast/channel`.
+- `mobile/src/lib/library.tsx`: contexto mobile reutilizando `applyBookProgressUpdate` e modelos do core — zero regra de negócio duplicada.
+- Tema "noite aconchegante" replicado (`lib/theme.ts`), capas via `remoteCoverUrl` (Open Library/book.cover), polyfill `crypto.randomUUID`.
+- Verificado: `npx tsc --noEmit` limpo, `npx expo lint` limpo, `npx expo export --platform android` bundleia (1271 módulos). `npm run build` da web continua verde.
+
+### Próximos passos
+
+- [ ] Testar no aparelho: `cd mobile && npx expo start` + Expo Go (UI funciona; login Google exige dev build, ver abaixo).
+- [x] ~~Adicionar livro manual~~ — tela `/adicionar` com 📷 foto/print (IA → metadados), 🔢 ISBN e ✍️ manual, espelhando o PWA.
+- [x] ~~Login Google real~~ — `adapters/google-auth.ts` implementado: `expo-auth-session` + PKCE → auth code → access + **refresh token no SecureStore**; `trySilentLogin` renova sem tela (meses), `_layout` dispara no mount + a cada 2min (paridade com o PWA). Falta a credencial, ver bloqueio abaixo.
+- [ ] **Bloqueio (sua parte):** criar OAuth client **Android** no Google Cloud (package `com.deysi.biblioteca` + SHA-1 do keystore; `eas credentials` gera o SHA-1) e definir `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` no `mobile/.env`. O redirect `com.googleusercontent.apps.<id>:/oauth2redirect` já é registrado automaticamente pelo `app.config.js` quando a env existe. **Login não funciona no Expo Go** — testar com `npx eas-cli build --profile development --platform android`.
+- [ ] Drive sync: adaptar `sync-manager` depois do login (precisa adapter `share` + trocar `import.meta.env.DEV` por `__DEV__`).
+- [ ] Telas restantes: Diário, caderno de resenha, citações/fichário, importar.
+- [ ] Capas do Drive (`coverFileId`): adapter `cover-cache` com `expo-file-system` quando o sync entrar.
+- [ ] Ícones e splash reais (reusar arte do PWA em `public/icons`).
+- [ ] EAS: `npx eas-cli build --platform android` → AAB → Play Console (conta dev Google Play, US$ 25 uma vez).
+- [ ] Scan de reels no mobile: `llm/frames.ts` usa `<video>`+canvas (web-only) — avaliar `expo-video` thumbnails ou processamento alternativo depois.
+
+## Esteira Git Flow — pendente (replicar do tracking-your-challenge)
+
+O tracker (`tracking-your-challenge`) já tem a esteira completa de release funcionando; replicar aqui seguindo a skill `gitflow-pipeline` (`.agents/skills/gitflow-pipeline/SKILL.md`), que documenta o blueprint e as pegadinhas. Hoje a biblioteca só tem `react-vite.yml` (CI de validação) — falta toda a automação de fluxo.
+
+Fluxo alvo: `feature/*` → PR auto → `develop` → promote → `release/vX.Y.Z` → PR auto → `main` (merge em `main` dispara o deploy do Cloudflare Pages) → tag `v*` → GitHub Release.
+
+- [ ] Criar branches `develop` e proteger o fluxo (trabalho entra via `feature/*`, nunca direto em `develop`/`main`).
+- [ ] `create-pr-feature-to-develop.yml`: push em `feature/**` abre PR automático → `develop` (idempotente — não duplicar PR já aberto).
+- [ ] `promote-develop-to-release.yml`: push em `develop` cria/atualiza branch `release/vX.Y.Z` com semver derivado de conventional commits.
+- [ ] `create-pr-release-to-main.yml`: push em `release/**` abre PR automático → `main`.
+- [ ] `ci-develop.yml` / `ci-main.yml`: rodar `npm ci` + testes + build nos PRs e pushes de `develop`/`main`/`release/**` (reusar os steps do `react-vite.yml`; manter `VITE_REEL_PROXY` via secret no build).
+- [ ] Tag `v*` ao mergear em `main` + `publish.yml`: GitHub Release com `dist.zip` como asset — atenção à pegadinha do `GITHUB_TOKEN` (workflow disparado por tag empurrada por Action não dispara o publish; quem cria a release é o ator do push — ver skill).
+- [ ] Habilitar no repo: Settings → Actions → permitir que Actions criem/aprovem PRs (`can_approve_pull_request_reviews`) — sem isso o auto-PR falha.
+- [ ] Confirmar que o Cloudflare Pages continua deployando só em push na `main` (deploy segue automático, a esteira só organiza como o código chega lá).
+- [ ] Atualizar `AGENTS.md` (seção PWA/publicação) e `CONTEXT.md` com o novo fluxo feature → develop → release → main.
+
 ## Documentação
 
 - Google Books: https://developers.google.com/books/docs/v1/using?hl=pt-br
