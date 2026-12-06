@@ -1,49 +1,42 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLibrary } from '../hooks/useLibrary';
 import { Book, BookStatus } from '../core/models/book';
-import {
-  applyMetadata,
-  needsMetadata,
-  OpenLibraryRateLimitError,
-  type OpenLibrarySearchResult,
-} from '../core/business/open-library';
-import {
-  fetchBookByISBN,
-  findMetadataForBook,
-  type BookMetadata,
-} from '../core/business/book-metadata';
+import { findMetadataForBook } from '../core/business/book-metadata';
 import { importBooksContent } from '../core/business/csv-parser';
 import { downloadBooksCSV } from '../core/business/csv-export';
-import { ensureCoverCached } from '../core/storage/cover-cache';
+import { enrichQueue, type EnrichStatus } from '../core/business/enrich-queue';
+import { showToast } from '../core/business/share';
 import { ReelScanner } from '../components/scan/ReelScanner';
 import { ScannedBook } from '../core/business/llm/types';
 import { extractFramesFromImageBlob } from '../core/business/llm/frames';
 import { extractBooksFromFrames, loadLLMConfig } from '../core/business/llm/extract';
+import { fetchBookByISBN } from '../core/business/book-metadata';
 
-/** Lista em pt-BR os campos que o enriquecimento preencheu (before → after). */
-function appliedFields(before: Book, after: Book): string[] {
-  const fields: string[] = [];
-  if (!before.codigo_isbn && after.codigo_isbn) fields.push('ISBN');
-  if (!before.cover && after.cover) fields.push('capa');
-  if (!before.paginas && after.paginas) fields.push(`${after.paginas} páginas`);
-  if (!before.author?.trim() && after.author?.trim()) fields.push(`autor (${after.author})`);
-  if (!before.genero && after.genero) fields.push(`gênero (${after.genero})`);
-  if (!before.idioma && after.idioma) fields.push(`idioma (${after.idioma})`);
-  if (!before.formato && after.formato) fields.push(`formato (${after.formato})`);
-  return fields;
-}
+/** ISBN-10 (9 dígitos + dígito/X) ou ISBN-13, com ou sem hífens/espaços. */
+const isIsbnLike = (s: string): boolean => {
+  const clean = s.replace(/[\s-]/g, '');
+  return /^\d{9}[\dXx]$/.test(clean) || /^\d{13}$/.test(clean);
+};
+
+/** "Título — Autor" / "Título - Autor" / só título. */
+const splitTitleAuthor = (q: string): [string, string] => {
+  const parts = q.split(/\s+—\s+|\s+–\s+|\s+-\s+/);
+  return [parts[0].trim(), parts.length > 1 ? parts.slice(1).join(' ').trim() : ''];
+};
 
 export const AddBookPage: React.FC = () => {
   const navigate = useNavigate();
   const { books, saveBook, saveBatch } = useLibrary();
 
-  const [tab, setTab] = useState<'scan' | 'isbn' | 'manual' | 'import' | 'enrich'>('scan');
+  // Entrada unificada: detecta ISBN vs título—autor
+  const [quickInput, setQuickInput] = useState('');
+  const [quickLoading, setQuickLoading] = useState(false);
+  const [quickMessage, setQuickMessage] = useState<string | null>(null);
 
-  // Form states
-  const [isbnInput, setIsbnInput] = useState('');
-  const [isbnLoading, setIsbnLoading] = useState(false);
-  const [isbnMessage, setIsbnMessage] = useState<string | null>(null);
+  // Alternativas expansíveis (progressive disclosure — sem abas concorrentes)
+  const [manualOpen, setManualOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
@@ -59,21 +52,29 @@ export const AddBookPage: React.FC = () => {
   const [photoScanning, setPhotoScanning] = useState(false);
   const [photoCandidates, setPhotoCandidates] = useState<ScannedBook[]>([]);
 
-  // Enriquecimento em lote (ISBN + capa via Open Library)
-  const [enriching, setEnriching] = useState(false);
-  const [enrichLog, setEnrichLog] = useState<string[]>([]);
-  const [importEnrich, setImportEnrich] = useState<string | null>(null);
-  const booksRef = useRef(books);
-  useEffect(() => {
-    booksRef.current = books;
-  }, [books]);
-
-  // Import batch states
   const [importText, setImportText] = useState('');
   const [importReport, setImportReport] = useState<string | null>(null);
 
-  // Livros vindos do scan de reels: entram como "Quero ler" e o
-  // enriquecimento (ISBN/capa) roda em segundo plano como na importação
+  // Estado da fila de enriquecimento compartilhada — observabilidade da
+  // varredura automática (substitui a antiga aba "Capas & ISBN")
+  const [enrich, setEnrich] = useState<EnrichStatus | null>(null);
+  useEffect(() => enrichQueue.subscribe(setEnrich), []);
+
+  const openManualWith = (seed: Partial<{
+    title: string; author: string; genero: string; paginas: number;
+    cover: string; isbn: string;
+  }>) => {
+    if (seed.title !== undefined) setTitle(seed.title);
+    if (seed.author !== undefined) setAuthor(seed.author);
+    if (seed.genero !== undefined) setGenero(seed.genero);
+    if (seed.paginas !== undefined) setPaginas(seed.paginas);
+    if (seed.cover !== undefined) setCover(seed.cover);
+    if (seed.isbn !== undefined) setCodigoIsbn(seed.isbn);
+    setManualOpen(true);
+  };
+
+  // Livros vindos do scan de reels: entram como "Quero ler" e a fila de
+  // enriquecimento completa ISBN/capa em segundo plano
   const handleScanAdd = async (candidates: ScannedBook[]) => {
     const newBooks: Book[] = candidates.map((c) => ({
       id: crypto.randomUUID(),
@@ -92,58 +93,80 @@ export const AddBookPage: React.FC = () => {
       updatedAt: Date.now(),
     }));
     await saveBatch(newBooks);
-    void enrichBooksInBackground(newBooks, () => {});
+    enrichQueue.enqueue(newBooks);
   };
 
-  const handleIsbnSearch = async (e: React.FormEvent) => {
+  // Entrada unificada: ISBN vai direto às fontes; texto busca por título(+autor)
+  const handleQuickSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isbnInput.trim()) return;
+    const q = quickInput.trim();
+    if (!q) return;
 
-    setIsbnLoading(true);
-    setIsbnMessage('Buscando na Open Library…');
-
-    const result = await fetchBookByISBN(isbnInput, (source) =>
-      setIsbnMessage(`Buscando no ${source}…`)
-    );
-    setIsbnLoading(false);
-
-    if (result) {
-      if (result.title) setTitle(result.title);
-      if (result.author) setAuthor(result.author);
-      if (result.paginas) setPaginas(result.paginas);
-      if (result.cover) setCover(result.cover);
-      if (result.isbn) setCodigoIsbn(result.isbn);
-      setIsbnMessage(`Metadados encontrados no ${result.source}! Confira e salve abaixo.`);
-      setTab('manual');
-    } else {
-      setIsbnMessage('ISBN não encontrado na Open Library nem no Google Books. Você pode preencher os campos manualmente.');
-      setTab('manual');
+    setQuickLoading(true);
+    setQuickMessage('Buscando metadados…');
+    try {
+      if (isIsbnLike(q)) {
+        const result = await fetchBookByISBN(q);
+        if (result) {
+          openManualWith({
+            title: result.title || '',
+            author: result.author || '',
+            cover: result.cover || '',
+            isbn: result.isbn || q.replace(/[\s-]/g, ''),
+            genero: result.genero || '',
+            paginas: result.paginas,
+          });
+          setQuickMessage(`Encontrei no ${result.source} — confira e salve.`);
+        } else {
+          openManualWith({ isbn: q.replace(/[\s-]/g, '') });
+          setQuickMessage('ISBN não encontrado — preencha os campos manualmente.');
+        }
+      } else {
+        const [t, a] = splitTitleAuthor(q);
+        const meta = await findMetadataForBook({ title: t, author: a } as Book);
+        openManualWith({
+          title: t,
+          author: meta?.author || a,
+          cover: meta?.cover || '',
+          isbn: meta?.isbn || '',
+          genero: meta?.genero || '',
+          paginas: meta?.paginas,
+        });
+        setQuickMessage(
+          meta
+            ? `Encontrei no ${meta.source} — confira e salve.`
+            : 'Sem correspondência confiável — preencha os campos manualmente.'
+        );
+      }
+    } catch {
+      openManualWith(isIsbnLike(q) ? {} : { title: splitTitleAuthor(q)[0] });
+      setQuickMessage('Sem rede agora — preencha os campos manualmente (salva offline normal).');
+    } finally {
+      setQuickLoading(false);
     }
   };
 
-  /** Preenche o form a partir de um candidato identificado por foto + fontes de metadados. */
   const applyPhotoCandidate = async (candidate: ScannedBook) => {
-    setTitle(candidate.title);
-    if (candidate.author) setAuthor(candidate.author);
-    setIsbnMessage(`Identifiquei "${candidate.title}" — completando capa e metadados…`);
+    setPhotoCandidates([]);
+    setQuickMessage(`"${candidate.title}" identificado — buscando metadados…`);
     try {
       const meta = await findMetadataForBook({
         title: candidate.title,
         author: candidate.author || '',
       } as Book);
-      if (meta) {
-        if (meta.cover) setCover(meta.cover);
-        if (meta.isbn) setCodigoIsbn(meta.isbn);
-        if (meta.paginas) setPaginas(meta.paginas);
-        if (meta.genero) setGenero(meta.genero);
-        setIsbnMessage(`✨ "${candidate.title}" identificado — metadados do ${meta.source}. Confira e salve.`);
-      } else {
-        setIsbnMessage(`"${candidate.title}" identificado — complete o que faltar e salve.`);
-      }
+      openManualWith({
+        title: candidate.title,
+        author: meta?.author || candidate.author || '',
+        cover: meta?.cover || '',
+        isbn: meta?.isbn || '',
+        genero: meta?.genero || '',
+        paginas: meta?.paginas,
+      });
+      setQuickMessage(meta ? 'Metadados encontrados — confira e salve.' : 'Identificado — confira e salve.');
     } catch {
-      setIsbnMessage(`"${candidate.title}" identificado — complete o que faltar e salve.`);
+      openManualWith({ title: candidate.title, author: candidate.author || '' });
+      setQuickMessage('Identificado — confira e salve.');
     }
-    setPhotoCandidates([]);
   };
 
   const handlePhotoScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -153,33 +176,35 @@ export const AddBookPage: React.FC = () => {
 
     setPhotoScanning(true);
     setPhotoCandidates([]);
-    setIsbnMessage('Analisando a imagem com a IA…');
+    setQuickMessage('Analisando a imagem com a IA…');
     try {
       const config = await loadLLMConfig();
       if (!config.apiKey.trim()) {
-        setIsbnMessage('Configure uma API key de LLM na aba "🎬 Scan de reel" para identificar por foto.');
+        setQuickMessage('Configure uma API key de LLM no bloco do Scan de reel para identificar por foto.');
         return;
       }
       const frames = await extractFramesFromImageBlob(file);
       const candidates = await extractBooksFromFrames(config, frames);
       if (!candidates.length) {
-        setIsbnMessage('A IA não identificou livro nessa imagem — tente uma foto mais nítida ou preencha manualmente.');
+        setQuickMessage('A IA não identificou livro nessa imagem — tente uma foto mais nítida ou preencha manualmente.');
         return;
       }
       if (candidates.length === 1) {
         await applyPhotoCandidate(candidates[0]);
       } else {
         setPhotoCandidates(candidates);
-        setIsbnMessage(`Achei ${candidates.length} livros na imagem — toca no certo pra preencher.`);
+        setQuickMessage(`Achei ${candidates.length} livros na imagem — toca no certo pra preencher.`);
       }
     } catch (err) {
       console.error('Erro no scan por foto:', err);
-      setIsbnMessage('Não consegui ler a imagem — preencha manualmente ou tenta outra foto.');
+      setQuickMessage('Não consegui ler a imagem — preencha manualmente ou tenta outra foto.');
     } finally {
       setPhotoScanning(false);
     }
   };
 
+  // Salva primeiro, sem aguardar metadados — a fila compartilhada
+  // completa ISBN/capa em segundo plano ("Completando dados…")
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
@@ -206,26 +231,9 @@ export const AddBookPage: React.FC = () => {
     };
 
     try {
-      // Busca ISBN/capa nas fontes de metadados antes de salvar (best-effort)
-      let enriched = newBook;
-      let meta: BookMetadata | null = null;
-      try {
-        meta = await findMetadataForBook(newBook);
-        enriched = applyMetadata(newBook, meta) || newBook;
-      } catch {
-        // rede indisponível não impede o cadastro
-      }
-      await saveBook(enriched);
-
-      // Mostra o que o enriquecimento aplicou — antes era silencioso e
-      // parecia que o livro "aparecia do nada" em segundo plano.
-      const applied = appliedFields(newBook, enriched);
-      const suffix = applied.length && meta?.source
-        ? `\n✨ Encontrei no ${meta.source} e apliquei: ${applied.join(', ')}.`
-        : applied.length
-          ? `\n✨ Metadados aplicados: ${applied.join(', ')}.`
-          : '';
-      alert(`Livro "${title}" adicionado com sucesso!${suffix}`);
+      await saveBook(newBook);
+      enrichQueue.enqueue([newBook]);
+      showToast(`"${title.trim()}" adicionado — completando dados em segundo plano ✨`);
       navigate('/estante');
     } catch (err) {
       console.error('Erro ao adicionar livro:', err);
@@ -242,9 +250,7 @@ export const AddBookPage: React.FC = () => {
     const reader = new FileReader();
     reader.onload = (event) => {
       const text = event.target?.result as string;
-      if (text) {
-        setImportText(text);
-      }
+      if (text) setImportText(text);
     };
     reader.readAsText(file);
   };
@@ -277,116 +283,14 @@ export const AddBookPage: React.FC = () => {
 
     await saveBatch(added);
     setImportReport(
-      `✓ Sucesso! ${added.length} livro(s) importado(s) com sucesso. (${skippedCount} ignorados por duplicidade).`
+      `✓ Sucesso! ${added.length} livro(s) importado(s). (${skippedCount} ignorados por duplicidade). ISBN/capas sendo completados em segundo plano.`
     );
     setImportText('');
-
-    // Enriquece ISBN/capa em segundo plano — o usuário pode sair da página
-    const pending = added.filter(needsMetadata);
-    if (pending.length > 0) {
-      setImportEnrich(`Buscando ISBN e capas em segundo plano (0/${pending.length})...`);
-      void enrichBooksInBackground(pending, (done, total) =>
-        setImportEnrich(
-          done < total
-            ? `Buscando ISBN e capas em segundo plano (${done}/${total})...`
-            : `✨ ISBN/capas: busca concluída para ${total} livro(s).`
-        )
-      );
-    }
+    enrichQueue.enqueue(added);
   };
 
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-  // Busca metadados com uma retentativa após 30s quando a OL limita (429)
-  const findMetaWithRetry = async (
-    b: Book,
-    onRateLimit?: () => void
-  ): Promise<OpenLibrarySearchResult | null> => {
-    try {
-      return await findMetadataForBook(b);
-    } catch (e) {
-      if (e instanceof OpenLibraryRateLimitError) {
-        onRateLimit?.();
-        await sleep(30000);
-        return await findMetadataForBook(b);
-      }
-      return null;
-    }
-  };
-
-  const enrichBooksInBackground = async (
-    list: Book[],
-    onProgress: (done: number, total: number) => void
-  ) => {
-    for (let i = 0; i < list.length; i++) {
-      try {
-        const meta = await findMetaWithRetry(list[i]);
-        // Aplica sobre a versão mais recente para não sobrescrever edições
-        const current =
-          booksRef.current.find((x) => x.id === list[i].id) || list[i];
-        const updated = applyMetadata(current, meta);
-        if (updated) {
-          await saveBook(updated);
-          // Capa recém-encontrada: guarda em Minha Biblioteca/capas
-          void ensureCoverCached(updated);
-        }
-      } catch {
-        // limite persistente (429 mesmo após retentativa): encerra a fila
-        break;
-      }
-      onProgress(i + 1, list.length);
-      if (i < list.length - 1) await sleep(1500);
-    }
-  };
-
-  const handleEnrichLibrary = async () => {
-    if (enriching) return;
-    const candidates = books.filter(needsMetadata);
-    if (!candidates.length) {
-      setEnrichLog(['Todos os livros já têm ISBN e capa. Nada a fazer. ✨']);
-      return;
-    }
-
-    setEnriching(true);
-    setEnrichLog([`Buscando metadados para ${candidates.length} livro(s) na Open Library...`]);
-    const log = (line: string) => setEnrichLog((prev) => [...prev, line]);
-    let found = 0;
-    let missed = 0;
-
-    for (let i = 0; i < candidates.length; i++) {
-      const b = candidates[i];
-      try {
-        const meta = await findMetaWithRetry(b, () =>
-          log('⏳ Limite da Open Library atingido — aguardando 30s...')
-        );
-        const current =
-          booksRef.current.find((x) => x.id === b.id) || b;
-        const updated = applyMetadata(current, meta);
-        if (updated) {
-          await saveBook(updated);
-          // Capa recém-encontrada: guarda em Minha Biblioteca/capas
-          void ensureCoverCached(updated);
-          found++;
-          log(`✓ ${b.title}${meta?.isbn ? ` → ISBN ${meta.isbn}` : ' → capa encontrada'}`);
-        } else {
-          missed++;
-          log(`— ${b.title}: ${meta ? 'encontrado, mas sem campo novo pra aplicar' : 'sem correspondência confiável'}`);
-        }
-      } catch (e) {
-        if (e instanceof OpenLibraryRateLimitError) {
-          log('🚫 Open Library segue limitando — varredura pausada. Tente de novo em alguns minutos.');
-          break;
-        }
-        missed++;
-        log(`— ${b.title}: falha na consulta`);
-      }
-      // Open Library: ~1 req/s para uso público
-      if (i < candidates.length - 1) await sleep(1500);
-    }
-
-    log(`Concluído: ${found} atualizado(s), ${missed} sem resultado.`);
-    setEnriching(false);
-  };
+  const enrichVisible =
+    enrich && (enrich.running || enrich.pending > 0 || enrich.recent.length > 0);
 
   return (
     <div className="add-book-page" style={{ maxWidth: 760, margin: '0 auto' }}>
@@ -394,111 +298,177 @@ export const AddBookPage: React.FC = () => {
         Adicionar Livros à Biblioteca
       </h2>
 
-      {/* Seletor de método de entrada — o scan com IA é a forma principal */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
-        <button
-          className={`pill ${tab === 'scan' ? 'on' : ''}`}
-          onClick={() => setTab('scan')}
-        >
-          🎬 Scan de reel
-        </button>
-        <button
-          className={`pill ${tab === 'isbn' ? 'on' : ''}`}
-          onClick={() => setTab('isbn')}
-        >
-          🔍 Buscar por ISBN
-        </button>
-        <button
-          className={`pill ${tab === 'manual' ? 'on' : ''}`}
-          onClick={() => setTab('manual')}
-        >
-          ✍️ Entrada Manual
-        </button>
-        <button
-          className={`pill ${tab === 'import' ? 'on' : ''}`}
-          onClick={() => setTab('import')}
-        >
-          📂 Importar CSV / JSON
-        </button>
-        <button
-          className={`pill ${tab === 'enrich' ? 'on' : ''}`}
-          onClick={() => setTab('enrich')}
-        >
-          ✨ Capas & ISBN
-        </button>
-      </div>
+      {/* Ação principal: scan de reels com IA */}
+      <ReelScanner books={books} onAdd={handleScanAdd} />
 
-      {isbnMessage && (
+      {/* Estado da varredura automática de metadados — discreto */}
+      {enrichVisible && (
         <div
           style={{
+            marginTop: 14,
+            background: 'oklch(0.24 0.04 40 / 0.8)',
+            border: '1px solid var(--line)',
+            borderRadius: 10,
+            padding: '10px 14px',
+            fontSize: 13,
+            color: 'var(--ink)',
+          }}
+        >
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span>
+              {enrich!.running || enrich!.pending > 0
+                ? `✨ Completando dados dos livros… (${enrich!.done + enrich!.failed}/${enrich!.done + enrich!.failed + enrich!.pending})`
+                : `✨ Dados completados — ${enrich!.done} encontrado(s), ${enrich!.failed} sem resultado.`}
+              {enrich!.pausedUntil &&
+                ` · pausado até ${new Date(enrich!.pausedUntil).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`}
+            </span>
+            {!enrich!.running && enrich!.failed > 0 && (
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => void enrichQueue.retryAll()}
+              >
+                Tentar novamente
+              </button>
+            )}
+          </div>
+          {enrich!.recent.length > 0 && (
+            <div
+              style={{
+                marginTop: 6,
+                fontFamily: 'monospace',
+                fontSize: 11.5,
+                lineHeight: 1.6,
+                color: 'var(--ink2)',
+                whiteSpace: 'pre-wrap',
+              }}
+            >
+              {enrich!.recent.join('\n')}
+            </div>
+          )}
+        </div>
+      )}
+
+      {quickMessage && (
+        <div
+          style={{
+            marginTop: 14,
             background: 'oklch(0.24 0.04 40 / 0.8)',
             border: '1px solid var(--accent)',
             borderRadius: 8,
             padding: '10px 14px',
-            marginBottom: 16,
             fontSize: 14,
           }}
         >
-          {isbnMessage}
+          {quickMessage}
         </div>
       )}
 
-      {/* Tab principal: scan de reels com IA */}
-      {tab === 'scan' && <ReelScanner books={books} onAdd={handleScanAdd} />}
-
-      {/* Tab 1: ISBN */}
-      {tab === 'isbn' && (
-        <form
-          onSubmit={handleIsbnSearch}
-          style={{
-            background: 'var(--paper2)',
-            padding: 20,
-            borderRadius: 12,
-            border: '1px solid var(--line)',
-          }}
-        >
-          <p style={{ margin: '0 0 14px', color: 'var(--ink2)', fontSize: 14 }}>
-            Informe o ISBN de 10 ou 13 dígitos para buscar capa, autor e metadados na Open Library:
-          </p>
-          <div style={{ display: 'flex', gap: 10 }}>
-            <input
-              type="text"
-              placeholder="Ex: 9788535902778"
-              value={isbnInput}
-              onChange={(e) => setIsbnInput(e.target.value)}
-              style={{
-                flex: 1,
-                padding: '10px 14px',
-                borderRadius: 8,
-                background: 'var(--paper)',
-                color: 'var(--ink)',
-                border: '1px solid var(--line)',
-              }}
-            />
-            <button
-              type="submit"
-              disabled={isbnLoading}
-              style={{
-                padding: '10px 18px',
-                borderRadius: 8,
-                background: 'var(--accent)',
-                color: '#17100f',
-                fontWeight: 700,
-                border: 'none',
-                cursor: 'pointer',
-              }}
-            >
-              {isbnLoading ? 'Buscando...' : 'Buscar ISBN'}
-            </button>
-          </div>
+      {/* Alternativas compactas — sem competir com o scan */}
+      <section
+        style={{
+          marginTop: 20,
+          background: 'var(--paper2)',
+          padding: 20,
+          borderRadius: 12,
+          border: '1px solid var(--line)',
+        }}
+      >
+        <h3 className="serif" style={{ margin: '0 0 10px', fontSize: 19, color: 'var(--ink)' }}>
+          Ou adicione de outro jeito
+        </h3>
+        <form onSubmit={handleQuickSearch} style={{ display: 'flex', gap: 10 }}>
+          <input
+            type="text"
+            placeholder="Título — Autor ou ISBN"
+            value={quickInput}
+            onChange={(e) => setQuickInput(e.target.value)}
+            style={{
+              flex: 1,
+              padding: '10px 14px',
+              borderRadius: 8,
+              background: 'var(--paper)',
+              color: 'var(--ink)',
+              border: '1px solid var(--line)',
+            }}
+          />
+          <button
+            type="submit"
+            disabled={quickLoading}
+            style={{
+              padding: '10px 18px',
+              borderRadius: 8,
+              background: 'var(--accent)',
+              color: '#17100f',
+              fontWeight: 700,
+              border: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            {quickLoading ? 'Buscando…' : 'Buscar'}
+          </button>
         </form>
-      )}
+        <p style={{ margin: '8px 0 12px', fontSize: 12, color: 'var(--ink2)' }}>
+          Cola um ISBN ou escreve "Título — Autor": preenche o formulário pra você revisar e salvar.
+        </p>
 
-      {/* Tab 2: Manual */}
-      {tab === 'manual' && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <label
+            className="pill"
+            style={{
+              cursor: photoScanning ? 'default' : 'pointer',
+              opacity: photoScanning ? 0.6 : 1,
+            }}
+          >
+            {photoScanning ? '📷 Lendo a imagem…' : '📷 Foto da capa'}
+            <input
+              type="file"
+              accept="image/*"
+              disabled={photoScanning}
+              onChange={handlePhotoScan}
+              style={{ display: 'none' }}
+            />
+          </label>
+          <button
+            type="button"
+            className={`pill ${manualOpen ? 'on' : ''}`}
+            onClick={() => setManualOpen((v) => !v)}
+          >
+            ✍️ Entrada manual
+          </button>
+          <button
+            type="button"
+            className={`pill ${importOpen ? 'on' : ''}`}
+            onClick={() => setImportOpen((v) => !v)}
+          >
+            📂 Importar / Exportar
+          </button>
+        </div>
+
+        {photoCandidates.length > 0 && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+            {photoCandidates.map((c, i) => (
+              <button
+                key={`${c.title}-${i}`}
+                type="button"
+                className="pill"
+                onClick={() => applyPhotoCandidate(c)}
+                style={{ fontSize: 13 }}
+              >
+                {c.title}
+                {c.author ? ` — ${c.author}` : ''}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Entrada manual — abre pelo chip ou pela busca unificada/foto */}
+      {manualOpen && (
         <form
           onSubmit={handleManualSubmit}
           style={{
+            marginTop: 16,
             background: 'var(--paper2)',
             padding: 20,
             borderRadius: 12,
@@ -508,60 +478,6 @@ export const AddBookPage: React.FC = () => {
             gap: 14,
           }}
         >
-          {/* Identificar por foto/print — último recurso antes de digitar */}
-          <div
-            style={{
-              border: '1px dashed var(--line)',
-              borderRadius: 10,
-              padding: '12px 14px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 12,
-              flexWrap: 'wrap',
-            }}
-          >
-            <label
-              style={{
-                padding: '8px 14px',
-                borderRadius: 8,
-                background: photoScanning ? 'var(--line)' : 'var(--accent)',
-                color: '#17100f',
-                fontWeight: 700,
-                fontSize: 14,
-                cursor: photoScanning ? 'default' : 'pointer',
-              }}
-            >
-              {photoScanning ? 'Lendo a imagem…' : '📷 Identificar por foto/print'}
-              <input
-                type="file"
-                accept="image/*"
-                disabled={photoScanning}
-                onChange={handlePhotoScan}
-                style={{ display: 'none' }}
-              />
-            </label>
-            <span style={{ fontSize: 13, color: 'var(--ink2)', flex: 1, minWidth: 180 }}>
-              Foto da capa ou print de uma recomendação — a IA preenche o formulário.
-            </span>
-          </div>
-
-          {photoCandidates.length > 0 && (
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {photoCandidates.map((c, i) => (
-                <button
-                  key={`${c.title}-${i}`}
-                  type="button"
-                  className="pill"
-                  onClick={() => applyPhotoCandidate(c)}
-                  style={{ fontSize: 13 }}
-                >
-                  {c.title}
-                  {c.author ? ` — ${c.author}` : ''}
-                </button>
-              ))}
-            </div>
-          )}
-
           <div className="field">
             <label htmlFor="mTitle" style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
               Título do livro *:
@@ -676,7 +592,7 @@ export const AddBookPage: React.FC = () => {
 
             <div className="field">
               <label htmlFor="mIsbn" style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-                ISBN (codigo_isbn):
+                ISBN:
               </label>
               <input
                 id="mIsbn"
@@ -758,10 +674,11 @@ export const AddBookPage: React.FC = () => {
         </form>
       )}
 
-      {/* Tab 3: Import em lote */}
-      {tab === 'import' && (
+      {/* Importação / exportação em lote */}
+      {importOpen && (
         <div
           style={{
+            marginTop: 16,
             background: 'var(--paper2)',
             padding: 20,
             borderRadius: 12,
@@ -812,22 +729,6 @@ export const AddBookPage: React.FC = () => {
             </div>
           )}
 
-          {importEnrich && (
-            <div
-              style={{
-                background: 'oklch(0.24 0.04 40 / 0.8)',
-                border: '1px solid var(--accent)',
-                padding: '10px 14px',
-                borderRadius: 8,
-                marginBottom: 14,
-                fontSize: 13,
-                color: 'var(--ink)',
-              }}
-            >
-              {importEnrich}
-            </div>
-          )}
-
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <button
               type="button"
@@ -857,63 +758,6 @@ export const AddBookPage: React.FC = () => {
             O CSV traz todos os campos do livro; citações saem como texto legível. Para
             restauração completa (IDs, diário, timestamps), use o backup JSON no header.
           </p>
-        </div>
-      )}
-
-      {/* Tab 4: Enriquecimento em lote */}
-      {tab === 'enrich' && (
-        <div
-          style={{
-            background: 'var(--paper2)',
-            padding: 20,
-            borderRadius: 12,
-            border: '1px solid var(--line)',
-          }}
-        >
-          <p style={{ margin: '0 0 12px', color: 'var(--ink2)', fontSize: 14 }}>
-            Procura cada livro da estante na Open Library pelo título e autor, e preenche{' '}
-            <code>codigo_isbn</code> e a capa quando encontra uma correspondência confiável.
-            Livros que já têm ISBN e capa são ignorados — nada é sobrescrito.
-          </p>
-
-          <button
-            type="button"
-            onClick={handleEnrichLibrary}
-            disabled={enriching}
-            style={{
-              padding: '10px 20px',
-              borderRadius: 8,
-              background: 'var(--accent)',
-              color: '#17100f',
-              fontWeight: 800,
-              border: 'none',
-              cursor: enriching ? 'wait' : 'pointer',
-              opacity: enriching ? 0.7 : 1,
-            }}
-          >
-            {enriching ? 'Buscando...' : '✨ Buscar capas e ISBN para a estante'}
-          </button>
-
-          {enrichLog.length > 0 && (
-            <div
-              style={{
-                marginTop: 14,
-                maxHeight: 260,
-                overflowY: 'auto',
-                background: 'oklch(0 0 0 / 0.25)',
-                border: '1px solid var(--line)',
-                borderRadius: 8,
-                padding: '10px 12px',
-                fontFamily: 'monospace',
-                fontSize: 12.5,
-                lineHeight: 1.7,
-                color: 'var(--ink)',
-                whiteSpace: 'pre-wrap',
-              }}
-            >
-              {enrichLog.join('\n')}
-            </div>
-          )}
         </div>
       )}
     </div>

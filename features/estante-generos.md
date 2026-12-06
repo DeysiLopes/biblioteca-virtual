@@ -40,3 +40,4 @@ Encontrar livros em uma biblioteca grande sem percorrer dezenas de prateleiras v
 ## Decisao de produto
 
 - Confirmado: status e a organizacao principal; genero subdivide cada status. O scroll vertical navega pelas secoes e o horizontal navega pelos livros dentro de cada faixa de genero.
+- Esta entrega usa a ordem atual da fila e nao depende do diario. A ordem dinamica das faixas e as indicacoes baseadas nas leituras recentes sao uma evolucao posterior, descrita em `features/indicacoes-perfil-leitura.md`; nao alterar `filaPosicao` automaticamente na prioridade 1.

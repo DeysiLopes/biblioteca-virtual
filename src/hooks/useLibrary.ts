@@ -4,6 +4,7 @@ import { DiaryEntry } from '../core/models/diary';
 import { syncManager } from '../core/storage/sync-manager';
 import { syncChannel } from '../core/broadcast/channel';
 import { computeDashboardSummary, DashboardSummary } from '../core/business/dashboard';
+import { enrichQueue } from '../core/business/enrich-queue';
 
 export function useLibrary() {
   const [books, setBooks] = useState<Book[]>([]);
@@ -27,6 +28,9 @@ export function useLibrary() {
         setDiary(d);
         setSummary(computeDashboardSummary(b, d));
         setLoading(false);
+        // Varredura incremental: livros com lacuna de metadados entram
+        // na fila — completa ISBN/capa aos poucos, com o app aberto
+        void enrichQueue.start();
       }
     });
 
