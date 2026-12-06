@@ -319,3 +319,19 @@ Ordem inicial para avaliação, sujeita à escolha da pessoa usuária:
 - [ ] Revisão obrigatória ou inclusão automática opcional dos resultados detectados.
 - [ ] Layouts de exportação CSV e formato das origens/citações.
 - [ ] Funcionalidades complementares e ordem de prioridade.
+
+## 13. Entrega `feature/novas-features` (dez/2025) — merged na main
+
+Prioridades 1–5 de `features/ordem-de-implementacao.md` implementadas:
+
+- ✅ **1** Estante por status + faixas horizontais por gênero (`shelf-groups.ts`, `GenreShelf`)
+- ✅ **2** Adição unificada + fila de enriquecimento (`enrich-queue.ts` em `core/`; scan herói, entrada ISBN/título, save→enrich; aba "Capas & ISBN" virou card de status)
+- ✅ **3** Indicações da fila + perfil por gênero (`reading-recommendations.ts`; "Sua próxima leitura", Parecidos/Para variar, faixas por atividade recente, concentração 14d/70%)
+- ✅ **4** Resenhas externas sem spoilers — fallback da spec: fonte licenciada não existe (registrado na spec), entregues links identificados + aviso no `BookModal`
+- ✅ **5** Ditado compartilhado (`dictation.ts` + `useDictation` + `VoiceAssistant` no caderno e nas citações) + arquitetura de correção gramatical pronta
+
+### Pendente — ativar correção gramatical (infra externa)
+
+- [ ] Criar conta Oracle Cloud + VM Ampere Always Free seguindo `infra/languagetool/README.md` (cloud-init já instala tudo; security list só IPs do Cloudflare)
+- [ ] Com o IP da VM: `LT_ORIGIN` + `LT_TOKEN` no Worker (`/v2/check` já mergeado); `VITE_LT_ENDPOINT`/`VITE_LT_TOKEN` no Pages; validar ditar→sugestão ponta a ponta
+- [ ] Backlog futuro em `features/`: `compra-posse-livros.md` (posse/compra/Kindle+ — pós prioridades 1–5) e pesquisa profunda opcional
