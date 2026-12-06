@@ -1,9 +1,9 @@
 // Adapter nativo de src/core/auth/google-auth.ts — mesma API.
 //
-// O fluxo real (expo-auth-session + PKCE) precisa de credenciais OAuth
-// próprias do app Android (client ID por package name + SHA-1), que ainda
-// não existem — ver todo.md. Enquanto isso, login() informa o bloqueio e
-// o resto do app funciona local-first normalmente.
+// O fluxo real (expo-auth-session + PKCE → refresh token no expo-secure-store)
+// precisa de credenciais OAuth próprias do app Android (client ID por package
+// name + SHA-1), que ainda não existem — ver todo.md. Enquanto isso, login()
+// informa o bloqueio e o resto do app funciona local-first normalmente.
 export interface GoogleUser {
   id: string;
   email: string;
@@ -46,6 +46,16 @@ class GoogleAuthService {
         '(EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID) — ver todo.md.'
     );
     return false;
+  }
+
+  /**
+   * Mesma API do serviço web. Na implementação real: troca o refresh token
+   * guardado no expo-secure-store por um accessToken novo, sem re-login —
+   * refresh token de app instalado dura meses (só morre revogado/inativo).
+   */
+  public async trySilentLogin(): Promise<boolean> {
+    if (this.state.isAuthenticated && !this.isTokenExpired()) return true;
+    return false; // sem sessão nativa ainda — ver todo.md
   }
 
   public logout(): void {
