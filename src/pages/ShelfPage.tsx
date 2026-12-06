@@ -1,36 +1,13 @@
-import React, { useState, useMemo, useLayoutEffect, useRef } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { useLibrary } from '../hooks/useLibrary';
 import { Book, BookStatus } from '../core/models/book';
-import { BookCard, hashHue } from '../components/book/BookCard';
+import { GenreShelf } from '../components/book/GenreShelf';
 import { BookModal } from '../components/book/BookModal';
-import { ShelfCat } from '../components/common/ShelfCat';
 import { sortQueue, topQueuePosition } from '../core/business/queue';
 import { applyBookProgressUpdate } from '../core/business/progress';
 import { showToast } from '../core/business/share';
 import { QuoteOfDayCard } from '../components/quotes/QuoteOfDayCard';
-
-// MVP 1: cada prateleira comporta os livros que cabem na largura disponível
-const bookSize = (b: Book) => 86 + (hashHue(b.title || '') % 54);
-const bookRowWidth = (b: Book) => Math.max(40, Math.round((bookSize(b) * 2) / 3)) + 4;
-
-function chunkShelfRows(list: Book[], containerWidth: number): Book[][] {
-  const avail = Math.max(72, containerWidth - 120);
-  const rows: Book[][] = [];
-  let row: Book[] = [];
-  let wsum = 0;
-  for (const b of list) {
-    const bw = bookRowWidth(b);
-    if (row.length && wsum + bw > avail) {
-      rows.push(row);
-      row = [];
-      wsum = 0;
-    }
-    row.push(b);
-    wsum += bw;
-  }
-  if (row.length) rows.push(row);
-  return rows;
-}
+import { groupShelfByStatusAndGenre } from '../core/business/shelf-groups';
 
 // Ordem das prateleiras: o que está sendo lido primeiro, abandonados por último
 const SHELF_SECTIONS: { status: BookStatus; title: string }[] = [
@@ -77,34 +54,23 @@ export const ShelfPage: React.FC = () => {
     [books, selectedGenre, selectedAuthor]
   );
 
-  // Mede a largura real para quebrar os livros em várias prateleiras
   const shelvesRef = useRef<HTMLDivElement>(null);
   const sectionRefs = useRef<Partial<Record<BookStatus, HTMLElement | null>>>({});
-  const [shelfWidth, setShelfWidth] = useState(0);
-  useLayoutEffect(() => {
-    const el = shelvesRef.current;
-    if (!el) return;
-    const measure = () => setShelfWidth(el.clientWidth);
-    measure();
-    if (typeof ResizeObserver === 'undefined') {
-      window.addEventListener('resize', measure);
-      return () => window.removeEventListener('resize', measure);
-    }
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
-  const sectionRows = useMemo(() => {
-    const map = {} as Record<BookStatus, Book[][]>;
-    for (const { status } of SHELF_SECTIONS) {
-      let list = filteredBooks.filter((b) => b.status === status);
-      // "Quero ler" respeita a fila: o primeiro da prateleira é o próximo a subir
-      if (status === 'Quero ler') list = sortQueue(list);
-      map[status] = chunkShelfRows(list, shelfWidth || 1024);
-    }
-    return map;
-  }, [filteredBooks, shelfWidth]);
+  // Status é o primeiro nível; dentro de cada seção, uma faixa por gênero
+  const sections = useMemo(
+    () => groupShelfByStatusAndGenre(filteredBooks),
+    [filteredBooks]
+  );
+
+  // Atalho "Próximos da fila": ordem global da fila, independente do gênero
+  const queueShortcut = useMemo(
+    () =>
+      sortQueue(
+        filteredBooks.filter((b) => b.status === 'Quero ler')
+      ).slice(0, 10),
+    [filteredBooks]
+  );
 
   // Arrastar um livro para uma seção: muda o status; no "Quero ler" vai pro topo da fila
   const [dragOverStatus, setDragOverStatus] = useState<BookStatus | null>(null);
@@ -236,12 +202,12 @@ export const ShelfPage: React.FC = () => {
         </span>
       </div>
 
-      {/* Prateleiras por status — quebram por largura, como no MVP 1 */}
+      {/* Estante: rolagem vertical entre os status, faixas horizontais por gênero */}
       <div id="shelves" ref={shelvesRef}>
-        {SHELF_SECTIONS.map(({ status, title }, si) => {
-          const rows = sectionRows[status];
-          if (!rows || rows.length === 0) return null;
-          const count = rows.reduce((acc, r) => acc + r.length, 0);
+        {sections.map(({ status, groups }, si) => {
+          if (groups.length === 0) return null;
+          const { title } = SHELF_SECTIONS.find((s) => s.status === status)!;
+          const count = groups.reduce((acc, g) => acc + g.books.length, 0);
           const droppable = DROPPABLE.includes(status);
           return (
             <section
@@ -273,39 +239,42 @@ export const ShelfPage: React.FC = () => {
               <h2>
                 {title} <span>{count} {count === 1 ? 'livro' : 'livros'}</span>
               </h2>
-              {rows.map((row, ri) => (
-                <div className="shelf" key={`${status}-${ri}`}>
-                  <div className="shelf-wood">
-                    {si === 0 && ri === 0 && <ShelfCat />}
-                    <div className="books">
-                      {row.map((b, mi) => (
-                        <BookCard
-                          key={b.id}
-                          book={b}
-                          modeIndex={mi + ri * 3}
-                          draggable
-                          onDragStart={(e) => {
-                            e.dataTransfer.setData('text/plain', b.id);
-                            e.dataTransfer.effectAllowed = 'move';
-                          }}
-                          onDragEnd={() => setDragOverStatus(null)}
-                          onClick={(e) => {
-                            const rect = (e.currentTarget as HTMLElement)
-                              .querySelector('.cover-wrap')
-                              ?.getBoundingClientRect();
-                            setModalRect(rect ?? null);
-                            setActiveBook(b);
-                          }}
-                        />
-                      ))}
-                      <div className="deco">
-                        <div className="dbookend" />
-                        <div className="dstack" />
-                      </div>
-                    </div>
-                  </div>
-                  <div className="rail" />
-                </div>
+
+              {status === 'Quero ler' && queueShortcut.length > 1 && (
+                <ol className="queue-shortcut" aria-label="Próximos da fila">
+                  <span className="queue-shortcut-label">⭐ Próximos da fila:</span>
+                  {queueShortcut.map((b, i) => (
+                    <li key={b.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModalRect(null);
+                          setActiveBook(b);
+                        }}
+                      >
+                        {i + 1}. {b.title}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+
+              {groups.map((g, gi) => (
+                <GenreShelf
+                  key={`${status}-${g.genre}`}
+                  title={g.genre}
+                  books={g.books}
+                  showCat={si === 0 && gi === 0}
+                  onBookClick={(book, rect) => {
+                    setModalRect(rect);
+                    setActiveBook(book);
+                  }}
+                  onBookDragStart={(book, e) => {
+                    e.dataTransfer.setData('text/plain', book.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onBookDragEnd={() => setDragOverStatus(null)}
+                />
               ))}
             </section>
           );
@@ -314,6 +283,21 @@ export const ShelfPage: React.FC = () => {
         {filteredBooks.length === 0 && (
           <p id="empty" style={{ textAlign: 'center', padding: '40px 0', color: 'var(--ink2)' }}>
             Nenhum livro encontrado para os filtros selecionados.
+            {(selectedGenre || selectedAuthor) && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    setSelectedGenre('');
+                    setSelectedAuthor('');
+                  }}
+                >
+                  Limpar filtros
+                </button>
+              </>
+            )}
           </p>
         )}
       </div>

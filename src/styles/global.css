@@ -206,6 +206,53 @@
     box-shadow:inset 0 2px 3px oklch(1 0 0 / .3), 0 14px 26px -12px oklch(0 0 0 / .75);
   }
   .rail::before{ content:""; position:absolute; inset:0 9px; border-top:1px solid oklch(0.85 0.1 80 / .4); }
+
+  /* faixas horizontais por gênero dentro de cada seção de status */
+  .genre-strip{ margin-top:18px; }
+  .genre-strip h3{
+    display:flex; align-items:center; gap:10px; margin:0 8px;
+    font:700 15px "Nunito",sans-serif; color:var(--ink);
+  }
+  .genre-strip h3 span{ font:700 11px "Nunito",sans-serif; color:var(--ink2); }
+  .genre-strip .strip-nav{ margin-left:auto; display:flex; gap:4px; }
+  .genre-strip .shelf{ margin-top:8px; }
+  .strip-btn{
+    width:26px; height:26px; border-radius:8px; border:1px solid var(--line);
+    background:var(--panel); color:var(--ink); font:700 15px/1 "Nunito",sans-serif;
+    cursor:pointer; transition:.2s; display:flex; align-items:center; justify-content:center;
+  }
+  .strip-btn:hover{ border-color:var(--accent); color:var(--accent); }
+  .strip-scroll{
+    overflow-x:auto; overflow-y:hidden; scroll-snap-type:x proximity;
+    scrollbar-width:thin; scrollbar-color:oklch(0.55 0.08 60 / .6) transparent;
+    -webkit-overflow-scrolling:touch;
+  }
+  .strip-scroll::-webkit-scrollbar{ height:8px; }
+  .strip-scroll::-webkit-scrollbar-thumb{ background:oklch(0.55 0.08 60 / .55); border-radius:4px; }
+  .strip-scroll .book-card{ scroll-snap-align:start; }
+  .strip-scroll:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; border-radius:6px; }
+
+  /* atalho "Próximos da fila" — links, não cards */
+  .queue-shortcut{
+    display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center;
+    margin:10px 8px 0; padding:0; list-style:none;
+    font:600 12px "Nunito",sans-serif; color:var(--ink2);
+  }
+  .queue-shortcut-label{ flex:none; color:var(--ink); }
+  .queue-shortcut li{ margin:0; }
+  .queue-shortcut button{
+    background:none; border:none; padding:0; cursor:pointer;
+    font:600 12px "Nunito",sans-serif; color:var(--ink2); text-align:left;
+    max-width:220px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    border-bottom:1px dashed transparent; transition:.15s;
+  }
+  .queue-shortcut button:hover{ color:var(--accent); border-bottom-color:var(--accent); }
+  .queue-shortcut button:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; border-radius:3px; }
+
+  .link-btn{
+    background:none; border:none; padding:0; cursor:pointer;
+    font:600 13px "Nunito",sans-serif; color:var(--accent); text-decoration:underline;
+  }
   @media(max-width:900px){ .books{ min-height:138px; } .deco{ width:56px; height:106px; } }
   @media(max-width:560px){ .books{ min-height:122px; gap:3px; } .deco{ display:none; } }
 
