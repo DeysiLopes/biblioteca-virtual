@@ -24,7 +24,7 @@
 
   header{
     position:sticky; top:0; z-index:40;
-    display:flex; align-items:center; gap:12px;
+    display:flex; align-items:center; gap:12px; flex-wrap:wrap;
     padding:14px 18px; padding-top:calc(14px + env(safe-area-inset-top));
     background:linear-gradient(180deg, oklch(0.34 0.09 335 / .97), oklch(0.22 0.06 325 / .98));
     color:#f2e4cd; box-shadow:0 6px 24px -12px oklch(0 0 0 / .6), inset 0 -1px 0 oklch(0.78 0.08 75 / .22);
@@ -33,9 +33,9 @@
     width:40px;height:40px;border-radius:50%;object-fit:cover;
     box-shadow:0 4px 10px -4px oklch(0 0 0 / .5);
   }
-  header h1{font-size:19px; font-weight:800; letter-spacing:.3px; flex:1;}
+  header h1{font-size:19px; font-weight:800; letter-spacing:.3px; flex:1; min-width:120px;}
   header h1 small{display:block; font-size:11px; font-weight:600; opacity:.75;}
-  header .actions{display:flex; gap:6px; align-items:center;}
+  header .actions{display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end;}
   .hbtn{
     border:1px solid oklch(1 0 0 / .18); background:oklch(1 0 0 / .07); color:#f0e2cc;
     border-radius:10px; padding:8px 10px; font:600 12px/1 "Nunito",sans-serif; cursor:pointer;
@@ -54,7 +54,15 @@
     0%,100%{ box-shadow:0 4px 14px -4px oklch(0.82 0.17 90 / .55); }
     50%{ box-shadow:0 4px 20px -2px oklch(0.85 0.19 90 / .8); }
   }
-  @media(max-width:560px){ header h1 small{display:none;} .hbtn span{display:none;} }
+  @media(max-width:560px){
+    header{gap:8px; padding:10px 12px; padding-top:calc(10px + env(safe-area-inset-top));}
+    header .logo{width:32px;height:32px;}
+    header h1{font-size:16px; min-width:0;}
+    header h1 small{display:none;}
+    header .actions{gap:4px;}
+    .hbtn{padding:7px 8px; gap:4px;}
+    .hbtn span{display:none;}
+  }
 
   nav.tabs{
     display:flex; gap:6px; padding:12px 18px 0;
