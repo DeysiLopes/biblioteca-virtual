@@ -470,3 +470,67 @@ describe('Sync — hierarquia de merge', () => {
     expect(b.codigo_isbn).toBe('9786555658385');
   });
 });
+
+describe('Sync — tombstone de livro excluído', () => {
+  it('lápide remota derruba a cópia local (id diferente, mesma identidade)', async () => {
+    await putBooksBatch([
+      local({ id: 'dev-celular', title: 'Livro Morto', author: 'X', updatedAt: 100 }),
+      local({ id: 'dev-vivo', title: 'Livro Vivo', author: 'Y', updatedAt: 100 }),
+    ]);
+    await syncManager.initialize();
+
+    mockDownload.mockResolvedValue({
+      books: [],
+      diary: [],
+      meta: {
+        deletedBooks: [
+          { id: 'dev-edge', keys: ['id:dev-edge', 'ta:livro morto|x'], ts: 999 },
+        ],
+      },
+    } as any);
+
+    await syncManager.pullFromDriveQuietly();
+
+    const books = syncManager.getBooks();
+    expect(books.map((b) => b.title)).toEqual(['Livro Vivo']);
+    expect((await getAllBooks()).map((b) => b.title)).toEqual(['Livro Vivo']);
+  });
+
+  it('livro re-adicionado depois da lápide sobrevive (updatedAt > ts)', async () => {
+    await putBooksBatch([
+      local({ id: 'dev-celular', title: 'Livro Morto', author: 'X', updatedAt: 2000 }),
+    ]);
+    await syncManager.initialize();
+
+    mockDownload.mockResolvedValue({
+      books: [],
+      diary: [],
+      meta: {
+        deletedBooks: [
+          { id: 'dev-edge', keys: ['id:dev-edge', 'ta:livro morto|x'], ts: 999 },
+        ],
+      },
+    } as any);
+
+    await syncManager.pullFromDriveQuietly();
+    expect(syncManager.getBooks()).toHaveLength(1);
+  });
+
+  it('removeBook grava lápide que viaja no meta do push', async () => {
+    await putBooksBatch([
+      local({ id: 'm1', title: 'Saiu da Estante', author: 'Z', codigo_isbn: '111' }),
+    ]);
+    await syncManager.initialize();
+    await syncManager.removeBook('m1');
+
+    await new Promise((r) => setTimeout(r, 1000));
+
+    const payload = vi.mocked(driveService.uploadLibrary).mock.calls[0][1];
+    const tombs = payload.meta?.deletedBooks ?? [];
+    expect(tombs).toHaveLength(1);
+    expect(tombs[0].id).toBe('m1');
+    expect(tombs[0].keys).toContain('id:m1');
+    expect(tombs[0].keys).toContain('isbn:111');
+    expect(tombs[0].keys).toContain('ta:saiu da estante|z');
+  });
+});

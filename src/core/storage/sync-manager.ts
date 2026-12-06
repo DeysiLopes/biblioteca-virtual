@@ -1,6 +1,6 @@
 import { Book, Citacao, DeletedCitacao } from '../models/book';
 import { DiaryEntry } from '../models/diary';
-import { UserLibraryData } from '../models/user-data';
+import { UserLibraryData, DeletedBookTomb } from '../models/user-data';
 import {
   getAllBooks,
   getAllDiary,
@@ -124,9 +124,43 @@ function bookKeys(b: Book): string[] {
   return keys;
 }
 
+/** Lápide de um livro excluído: id + todas as identidades estáveis. */
+export function tombstoneForBook(b: Book, ts = Date.now()): DeletedBookTomb {
+  return { id: b.id, keys: [`id:${b.id}`, ...bookKeys(b)], ts };
+}
+
+/** União de lápides por id — fica a mais recente e une as chaves. */
+export function mergeTombstones(
+  a: DeletedBookTomb[],
+  b: DeletedBookTomb[]
+): DeletedBookTomb[] {
+  const map = new Map<string, DeletedBookTomb>();
+  [...a, ...b].forEach((t) => {
+    if (!t?.id) return;
+    const prev = map.get(t.id);
+    if (!prev) map.set(t.id, { ...t, keys: [...(t.keys ?? [])] });
+    else if (t.ts > prev.ts) map.set(t.id, { ...t, keys: [...new Set([...(t.keys ?? []), ...prev.keys])] });
+    else prev.keys = [...new Set([...prev.keys, ...(t.keys ?? [])])];
+  });
+  return [...map.values()];
+}
+
+/**
+ * O livro morre se alguma identidade dele bate com a lápide E ele não foi
+ * tocado depois dela — updatedAt > ts significa re-adição/edição posterior.
+ */
+export function isBookTombstoned(b: Book, tombs: DeletedBookTomb[]): boolean {
+  if (!tombs.length) return false;
+  const keys = new Set([`id:${b.id}`, ...bookKeys(b)]);
+  return tombs.some(
+    (t) => (b.updatedAt || 0) <= t.ts && t.keys.some((k) => keys.has(k))
+  );
+}
+
 export class LibrarySyncManager {
   private inMemoryBooks: Book[] = [];
   private inMemoryDiary: DiaryEntry[] = [];
+  private deletedBooks: DeletedBookTomb[] = [];
   private isLoaded: boolean = false;
   private isSyncing: boolean = false;
   /** Há mudanças locais que ainda não subiram (push falhou ou app fechou no debounce). */
@@ -194,6 +228,8 @@ export class LibrarySyncManager {
     this.inMemoryDiary = localDiary;
     this.isLoaded = true;
     this.pushDirty = !!(await getMetaValue<boolean>('pendingPush'));
+    this.deletedBooks =
+      (await getMetaValue<DeletedBookTomb[]>('deletedBooks')) ?? [];
 
     // 2. Sincroniza com o Drive agora (se autenticado) e toda vez que o
     // usuário fizer login nesta sessão — sem precisar clicar em nada
@@ -441,6 +477,26 @@ export class LibrarySyncManager {
           }
         });
 
+        // Lápides de exclusão: unem local + remota e derrubam o livro em
+        // qualquer aparelho. Sem isso a exclusão num dispositivo voltava
+        // pelo outro (o merge é por união)
+        const remoteTombs: DeletedBookTomb[] =
+          driveData.meta?.deletedBooks ?? [];
+        if (remoteTombs.length) {
+          this.deletedBooks = mergeTombstones(this.deletedBooks, remoteTombs);
+          await setMetaValue('deletedBooks', this.deletedBooks);
+        }
+        if (this.deletedBooks.length) {
+          const victims = [...mergedBooksMap.values()].filter((b) =>
+            isBookTombstoned(b, this.deletedBooks)
+          );
+          victims.forEach((v) => {
+            mergedBooksMap.delete(v.id);
+            droppedLocalIds.push(v.id);
+            needPush = true;
+          });
+        }
+
         // Livro local que o Drive desconhece (nem por id nem por identidade)
         // só existe aqui — precisa subir pra convergir
         if (!needPush) {
@@ -546,8 +602,17 @@ export class LibrarySyncManager {
   }
 
   public async removeBook(id: string): Promise<void> {
+    const book = this.inMemoryBooks.find((b) => b.id === id);
     this.inMemoryBooks = this.inMemoryBooks.filter(b => b.id !== id);
     await idbDeleteBook(id);
+    if (book) {
+      // Lápide propagada no meta — senão o livro ressurgia de outro
+      // aparelho no próximo merge (o merge é por união)
+      this.deletedBooks = mergeTombstones(this.deletedBooks, [
+        tombstoneForBook(book),
+      ]);
+      await setMetaValue('deletedBooks', this.deletedBooks);
+    }
     syncChannel.broadcast({ type: 'LIBRARY_UPDATED', timestamp: Date.now() });
     this.schedulePushToDrive();
   }
@@ -586,6 +651,7 @@ export class LibrarySyncManager {
       diary: this.inMemoryDiary,
       meta: {
         lastSyncAt: Date.now(),
+        deletedBooks: this.deletedBooks.length ? this.deletedBooks : undefined,
       },
     };
     try {
@@ -635,6 +701,7 @@ export class LibrarySyncManager {
       diary: this.inMemoryDiary,
       meta: {
         lastSyncAt: Date.now(),
+        deletedBooks: this.deletedBooks.length ? this.deletedBooks : undefined,
       },
     };
 
