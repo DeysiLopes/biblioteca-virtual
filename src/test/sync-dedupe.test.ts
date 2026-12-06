@@ -323,3 +323,74 @@ describe('Sync — limpar dados locais', () => {
     expect(await getMetaValue('localWiped')).toBe(true);
   });
 });
+
+describe('Sync — convergência (aparelho contribui de volta)', () => {
+  it('livro local ausente no Drive → merge sobe a união de volta', async () => {
+    await putBooksBatch([local({ id: 'only-local', title: 'Só Local', author: 'A' })]);
+    await syncManager.initialize();
+
+    mockDownload.mockResolvedValue({
+      books: [local({ id: 'only-remote', title: 'Só Remoto', author: 'B', updatedAt: 200 })],
+      diary: [],
+    } as any);
+
+    await syncManager.pullFromDriveQuietly();
+    await new Promise((r) => setTimeout(r, 1000));
+
+    expect(driveService.uploadLibrary).toHaveBeenCalledTimes(1);
+    const payload = vi.mocked(driveService.uploadLibrary).mock.calls[0][1];
+    expect(payload.books.map((b: Book) => b.id).sort()).toEqual(['only-local', 'only-remote']);
+    expect(await getMetaValue('pendingPush')).toBe(false);
+  });
+
+  it('merge sem novidade local (Drive já tinha tudo) → não dispara push', async () => {
+    await putBooksBatch([local({ id: 'same-1', title: 'Mesmo', updatedAt: 100 })]);
+    await syncManager.initialize();
+
+    mockDownload.mockResolvedValue({
+      books: [local({ id: 'same-1', title: 'Mesmo', updatedAt: 200 })],
+      diary: [],
+    } as any);
+
+    await syncManager.pullFromDriveQuietly();
+    await new Promise((r) => setTimeout(r, 1000));
+
+    expect(driveService.uploadLibrary).not.toHaveBeenCalled();
+  });
+
+  it('syncNow: pull + push do estado unido na hora (sem esperar o debounce)', async () => {
+    await putBooksBatch([local({ id: 'm1', title: 'Meu Livro' })]);
+    await syncManager.initialize();
+
+    mockDownload.mockResolvedValue({ books: [], diary: [] } as any);
+
+    const ok = await syncManager.syncNow();
+
+    expect(ok).toBe(true);
+    expect(driveService.uploadLibrary).toHaveBeenCalled();
+    const payload = vi.mocked(driveService.uploadLibrary).mock.calls[0][1];
+    expect(payload.books.map((b: Book) => b.id)).toEqual(['m1']);
+  });
+
+  it('salvar deslogado marca pendingPush — próximo pull empurra a pendência', async () => {
+    const authMock = vi.mocked(authService.getAuthState);
+    await syncManager.initialize();
+
+    authMock.mockReturnValue({ isAuthenticated: false, user: null } as any);
+    await syncManager.saveBook(local({ id: 'offline-1', title: 'Feito Offline' }));
+    expect(await getMetaValue('pendingPush')).toBe(true);
+    expect(driveService.uploadLibrary).not.toHaveBeenCalled();
+
+    authMock.mockReturnValue({
+      isAuthenticated: true,
+      user: { id: 'user-1', name: 'Teste' },
+    } as any);
+    mockDownload.mockResolvedValue({ books: [], diary: [] } as any);
+
+    await syncManager.pullFromDriveQuietly();
+    await new Promise((r) => setTimeout(r, 1000));
+
+    expect(driveService.uploadLibrary).toHaveBeenCalled();
+    expect(await getMetaValue('pendingPush')).toBe(false);
+  });
+});

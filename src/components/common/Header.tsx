@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useLibrary } from '../../hooks/useLibrary';
 import { useInstallPrompt } from '../../hooks/useInstallPrompt';
@@ -13,6 +13,17 @@ export const Header: React.FC = () => {
   const { isAuthenticated, user, login, logout, isMock } = useAuth();
   const { exportBackup, books } = useLibrary();
   const { canShow, promptInstall } = useInstallPrompt();
+  const [syncing, setSyncing] = useState(false);
+
+  const handleSyncNow = async () => {
+    setSyncing(true);
+    try {
+      const ok = await syncManager.syncNow();
+      if (ok) showToast('Biblioteca sincronizada com o Drive ✨');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   // Lembrete ativo? Entrega a citação do dia como notificação, 1x por dia.
   useEffect(() => {
@@ -72,6 +83,22 @@ export const Header: React.FC = () => {
               <line x1="11" y1="18" x2="13" y2="18" />
             </svg>
             <span>Instalar</span>
+          </button>
+        )}
+
+        {isAuthenticated && (
+          <button
+            className="hbtn ghost"
+            onClick={handleSyncNow}
+            disabled={syncing}
+            title="Baixar e enviar a biblioteca pro Google Drive agora"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <polyline points="23 4 23 10 17 10" />
+              <polyline points="1 20 1 14 7 14" />
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+            </svg>
+            <span>{syncing ? 'Sincronizando…' : 'Sync'}</span>
           </button>
         )}
 

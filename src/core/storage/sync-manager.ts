@@ -115,6 +115,8 @@ export class LibrarySyncManager {
   private inMemoryDiary: DiaryEntry[] = [];
   private isLoaded: boolean = false;
   private isSyncing: boolean = false;
+  /** Há mudanças locais que ainda não subiram (push falhou ou app fechou no debounce). */
+  private pushDirty: boolean = false;
 
   public async initialize(): Promise<{ books: Book[]; diary: DiaryEntry[] }> {
     // 1. Carrega do IndexedDB
@@ -177,6 +179,7 @@ export class LibrarySyncManager {
     this.inMemoryBooks = localBooks;
     this.inMemoryDiary = localDiary;
     this.isLoaded = true;
+    this.pushDirty = !!(await getMetaValue<boolean>('pendingPush'));
 
     // 2. Sincroniza com o Drive agora (se autenticado) e toda vez que o
     // usuário fizer login nesta sessão — sem precisar clicar em nada
@@ -200,6 +203,18 @@ export class LibrarySyncManager {
       }
       if (!uid) this.lastSyncedUserId = null;
     });
+
+    // Salvar e fechar o app em <800ms perdia o push pra sempre: ao esconder
+    // a página com um push pendente no debounce, dispara na hora
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden' && syncTimer) {
+          clearTimeout(syncTimer);
+          syncTimer = null;
+          void this.pushNow();
+        }
+      });
+    }
   }
 
   /** Registrado pela interface: decide se limpa o local antes do 1º sync. */
@@ -287,20 +302,20 @@ export class LibrarySyncManager {
     return ok && authService.getAuthState().isAuthenticated;
   }
 
-  public async pullFromDriveQuietly(opts: { notify?: boolean } = {}): Promise<void> {
-    if (!(await this.ensureFreshToken())) return;
+  public async pullFromDriveQuietly(opts: { notify?: boolean } = {}): Promise<boolean> {
+    if (!(await this.ensureFreshToken())) return false;
 
     try {
       this.isSyncing = true;
       await this.doPull();
-      return;
+      return true;
     } catch (err) {
       console.warn('Erro ao sincronizar com Google Drive:', err);
       if (!this.isAuthError(err)) {
         if (opts.notify) {
           showToast('Não consegui baixar a biblioteca do Drive — verifica a conexão ou conecta de novo.');
         }
-        return;
+        return false;
       }
     } finally {
       this.isSyncing = false;
@@ -314,7 +329,7 @@ export class LibrarySyncManager {
       try {
         this.isSyncing = true;
         await this.doPull();
-        return;
+        return true;
       } catch (err) {
         console.warn('Retry do sync com o Drive falhou:', err);
         if (this.isAuthError(err)) authService.dropSession();
@@ -327,6 +342,7 @@ export class LibrarySyncManager {
     if (opts.notify) {
       showToast('Sua sessão do Google expirou — conecta de novo pra sincronizar com o Drive.');
     }
+    return false;
   }
 
   private async doPull(): Promise<void> {
@@ -356,8 +372,16 @@ export class LibrarySyncManager {
               ([id, b]) => ({ id, ...(b as object) }) as Book
             );
 
+        // Convergência: se o merge deixou algo que o Drive não tem, o estado
+        // unido sobe de volta — senão o aparelho baixa mas nunca contribui
+        const driveIds = new Set<string>();
+        const driveKeys = new Set<string>();
+        let needPush = false;
+
         driveBooks.forEach(dbBook => {
           if (!dbBook?.id || !dbBook.title?.trim()) return;
+          driveIds.add(dbBook.id);
+          bookKeys(dbBook).forEach((k) => driveKeys.add(k));
           let local = mergedBooksMap.get(dbBook.id);
           if (!local) {
             const altId = bookKeys(dbBook)
@@ -381,8 +405,17 @@ export class LibrarySyncManager {
           } else {
             // Local mais novo vence, mas fica com o ID do Drive
             mergedBooksMap.set(dbBook.id, { ...mergeBookFields(dbBook, local), id: dbBook.id });
+            needPush = true;
           }
         });
+
+        // Livro local que o Drive desconhece (nem por id nem por identidade)
+        // só existe aqui — precisa subir pra convergir
+        if (!needPush) {
+          needPush = this.inMemoryBooks.some(
+            (b) => !driveIds.has(b.id) && !bookKeys(b).some((k) => driveKeys.has(k))
+          );
+        }
 
         // Diário por união de IDs (+ remapeamento dos livros deduplicados)
         // Aceita array ou dicionário {id: entry}; ausente vira [] em vez de
@@ -395,12 +428,18 @@ export class LibrarySyncManager {
 
         const diaryMap = new Map<string, DiaryEntry>();
         this.inMemoryDiary.forEach(d => diaryMap.set(d.id, d));
+        const driveDiaryIds = new Set(driveDiary.map((d) => d?.id));
         driveDiary.forEach(d => {
           const local = diaryMap.get(d.id);
           if (!local || (d.ts || 0) >= (local.ts || 0)) {
             diaryMap.set(d.id, d);
           }
         });
+        if (!needPush) {
+          needPush =
+            droppedLocalIds.length > 0 ||
+            this.inMemoryDiary.some((d) => !driveDiaryIds.has(d.id));
+        }
 
         this.inMemoryBooks = Array.from(mergedBooksMap.values());
         this.inMemoryDiary = Array.from(diaryMap.values())
@@ -419,6 +458,10 @@ export class LibrarySyncManager {
         await setMetaValue('lastSyncAt', Date.now());
 
         syncChannel.broadcast({ type: 'LIBRARY_UPDATED', timestamp: Date.now() });
+
+        // O merge baixou e uniu — se este aparelho ficou com algo que o
+        // Drive não tem (ou um push anterior ficou pendente), sobe a união
+        if (needPush || this.pushDirty) this.schedulePushToDrive();
       } else {
         // Arquivo ainda não existe no Drive: sobe o conteúdo local inicial.
         // Só quando há algo a compartilhar — nunca sobrescreve remoto com
@@ -479,42 +522,72 @@ export class LibrarySyncManager {
 
   public schedulePushToDrive(immediate: boolean = false): void {
     const auth = authService.getAuthState();
-    if (!auth.isAuthenticated || !auth.user) return;
+    if (!auth.isAuthenticated || !auth.user) {
+      // Salvo deslogado: marca pendência — sobe no próximo login/pull
+      this.markPushDirty();
+      return;
+    }
 
     if (syncTimer) clearTimeout(syncTimer);
 
-    const run = async () => {
-      const payload: UserLibraryData = {
-        version: 1,
-        updatedAt: Date.now(),
-        books: this.inMemoryBooks.filter((b) => b.title?.trim()),
-        diary: this.inMemoryDiary,
-        meta: {
-          lastSyncAt: Date.now(),
-        },
-      };
-      try {
-        if (!(await this.ensureFreshToken())) return;
-        await driveService.uploadLibrary(authService.getAuthState().user!.id, payload);
-      } catch (err) {
-        // Token recusado (401/403) — renova o grant e tenta uma vez antes de desistir
-        if (this.isAuthError(err) && (await authService.trySilentLogin({ force: true }))) {
-          try {
-            await driveService.uploadLibrary(authService.getAuthState().user!.id, payload);
-            return;
-          } catch (retryErr) {
-            if (this.isAuthError(retryErr)) authService.dropSession();
-          }
-        }
-        console.error('Falha ao subir biblioteca para o Drive:', err);
-      }
-    };
-
     if (immediate) {
-      run();
+      void this.pushNow();
     } else {
-      syncTimer = setTimeout(run, 800);
+      syncTimer = setTimeout(() => {
+        syncTimer = null;
+        void this.pushNow();
+      }, 800);
     }
+  }
+
+  private markPushDirty(): void {
+    this.pushDirty = true;
+    setMetaValue('pendingPush', true).catch(() => {});
+  }
+
+  private async pushNow(): Promise<void> {
+    this.markPushDirty();
+    const payload: UserLibraryData = {
+      version: 1,
+      updatedAt: Date.now(),
+      books: this.inMemoryBooks.filter((b) => b.title?.trim()),
+      diary: this.inMemoryDiary,
+      meta: {
+        lastSyncAt: Date.now(),
+      },
+    };
+    try {
+      if (!(await this.ensureFreshToken())) return;
+      await driveService.uploadLibrary(authService.getAuthState().user!.id, payload);
+      this.pushDirty = false;
+      setMetaValue('pendingPush', false).catch(() => {});
+    } catch (err) {
+      // Token recusado (401/403) — renova o grant e tenta uma vez antes de desistir
+      if (this.isAuthError(err) && (await authService.trySilentLogin({ force: true }))) {
+        try {
+          await driveService.uploadLibrary(authService.getAuthState().user!.id, payload);
+          this.pushDirty = false;
+          setMetaValue('pendingPush', false).catch(() => {});
+          return;
+        } catch (retryErr) {
+          if (this.isAuthError(retryErr)) authService.dropSession();
+        }
+      }
+      console.error('Falha ao subir biblioteca para o Drive:', err);
+    }
+  }
+
+  /** Pull + push explícito ("Sincronizar agora"): baixa o remoto, une e sobe o resultado. */
+  public async syncNow(): Promise<boolean> {
+    const ok = await this.pullFromDriveQuietly({ notify: true });
+    if (!ok || !authService.getAuthState().isAuthenticated) return false;
+    const hadPending = !!syncTimer;
+    if (syncTimer) {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+    if (this.pushDirty || hadPending) await this.pushNow();
+    return !this.pushDirty;
   }
 
   /**
