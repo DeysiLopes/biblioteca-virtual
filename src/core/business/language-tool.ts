@@ -20,6 +20,8 @@ interface LTMatch {
 
 interface LTDeps {
   endpoint: string;
+  /** token opcional exigido pelo proxy HTTPS (Worker) — vai em X-Bib-Token */
+  token?: string | null;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }
@@ -54,7 +56,10 @@ export function createLanguageToolChecker(deps: LTDeps): GrammarChecker {
       try {
         const res = await f(`${base}/v2/check`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            ...(deps.token ? { 'X-Bib-Token': deps.token } : {}),
+          },
           body: new URLSearchParams({ language, text }).toString(),
           signal: ctrl.signal,
         });
@@ -98,7 +103,11 @@ export async function resolveGrammarChecker(
 ): Promise<GrammarChecker | null> {
   if (cachedChecker !== undefined) return cachedChecker;
   const ep = languageToolEndpoint((await getMeta('ltEndpoint')) as string | null);
-  cachedChecker = ep ? createLanguageToolChecker({ endpoint: ep }) : null;
+  const token =
+    ((await getMeta('ltToken')) as string | null) ??
+    import.meta.env?.VITE_LT_TOKEN ??
+    null;
+  cachedChecker = ep ? createLanguageToolChecker({ endpoint: ep, token }) : null;
   return cachedChecker;
 }
 

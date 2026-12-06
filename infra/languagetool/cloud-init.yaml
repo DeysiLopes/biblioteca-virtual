@@ -1,0 +1,48 @@
+#cloud-config
+# LanguageTool Core — Oracle Cloud Always Free (VM.Standard.A1.Flex, Ubuntu ARM64)
+# Colar em "Management → Cloud-init" na criação da instância.
+# Sobe o servidor na porta 8081 com limites próprios (segunda linha de defesa;
+# a primeira é o security list da OCI restrito aos IPs do Cloudflare).
+
+package_update: true
+packages:
+  - default-jre-headless
+  - unzip
+  - iptables-persistent
+
+runcmd:
+  - useradd -r -s /usr/sbin/nologin languagetool || true
+  - mkdir -p /opt/languagetool
+  - curl -fsSL https://languagetool.org/download/LanguageTool-stable.zip -o /tmp/lt.zip
+  - unzip -q /tmp/lt.zip -d /opt/languagetool
+  - mv /opt/languagetool/LanguageTool-*/* /opt/languagetool/
+  - rmdir /opt/languagetool/LanguageTool-*
+  - |
+    cat > /opt/languagetool/server.cfg <<'EOF'
+    maxTextLength=5000
+    requestLimit=2
+    requestLimitPeriodInSeconds=1
+    cacheSize=1000
+    EOF
+  - chown -R languagetool:languagetool /opt/languagetool
+  - |
+    cat > /etc/systemd/system/languagetool.service <<'EOF'
+    [Unit]
+    Description=LanguageTool Server
+    After=network.target
+
+    [Service]
+    User=languagetool
+    WorkingDirectory=/opt/languagetool
+    # OCI bloqueia portas != 22 no iptables da imagem — libera a 8081 antes de subir
+    ExecStartPre=/usr/sbin/iptables -C INPUT -p tcp --dport 8081 -j ACCEPT || /usr/sbin/iptables -I INPUT -p tcp --dport 8081 -j ACCEPT
+    ExecStart=/usr/bin/java -Xmx1g -cp /opt/languagetool/languagetool-server.jar org.languagetool.server.HTTPServer --port 8081 --public --config /opt/languagetool/server.cfg
+    Restart=always
+    RestartSec=5
+    LimitNOFILE=8192
+
+    [Install]
+    WantedBy=multi-user.target
+    EOF
+  - systemctl daemon-reload
+  - systemctl enable --now languagetool

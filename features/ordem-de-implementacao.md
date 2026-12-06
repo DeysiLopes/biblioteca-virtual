@@ -27,3 +27,10 @@ Concluir uma prioridade quando os criterios de aceite da especificacao correspon
 
 - Primeiro, [pesquisa bibliografica aprofundada com LLM](pesquisa-profunda-livros-com-llm.md): **nao e prioridade 6 nem parte das prioridades 1 a 5**. Implementar primeiro todas as entregas numeradas acima; somente depois discutir prioridade e planejar essa feature. Mesmo futuramente, cada pesquisa exigira consentimento por livro com aviso de consumo de tokens e possivel custo. Nao incluir chamadas pagas na fila automatica de metadados.
 - Depois, [posse, links de compra e Kindle+](compra-posse-livros.md): baixa prioridade, sem numero; vem **apos** a pesquisa profunda anterior e depois das entregas 1 a 5. Compra/link e ranking de livros ja possuidos usam somente regras deterministicas e fontes permitidas, **sem LLM**. A pesquisa profunda com LLM permanece a excecao opt-in; o scan de reels com LLM continua sendo a funcionalidade principal do app.
+
+## Ideias exploratorias (sem prioridade)
+
+Estas ideias ficam **abaixo de todas as prioridades 1 a 5 e de todo o backlog de baixa prioridade acima**. Nao representam ordem de entrega, compromisso de implementar, nem desbloqueiam trabalho agora: so avancam se houver interesse futuro **e** uma via oficial, autorizada e tecnicamente viavel. Se nao houver, podem ser descartadas sem bloquear nenhuma feature existente.
+
+- [Conta Kindle+, resenhas do Goodreads e do Skoob](ideias-integracoes-kindle-resenhas.md): investigar autorizacao real de acesso a conta e de uso de resenhas/sinais agregados no algoritmo deterministico; nao confundir links comerciais ou paginas publicas com uma API de conta.
+- [Aba de audiobooks com possibilidade de integracao Audible](ideias-audiobooks-audible.md): mapear categoria e metricas de escuta separadas de paginas/Diario e verificar se e permitido sincronizar biblioteca/progresso; sem API oficial, apenas considerar mais tarde cadastro manual e link externo.
