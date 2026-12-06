@@ -31,18 +31,23 @@ describe('Estante por gênero — agrupamento', () => {
     sections.forEach((s) => expect(s.groups).toHaveLength(1));
   });
 
-  it('"Lendo" fica em faixa única, sem separar por gênero', () => {
+  it('"Lendo" e "Abandonado" ficam em faixa única, sem separar por gênero', () => {
     const books = [
       book({ title: 'F', genero: 'Fantasia', status: 'Lendo' }),
       book({ title: 'T', genero: 'Terror', status: 'Lendo' }),
       book({ title: 'S', status: 'Lendo' }), // sem gênero
+      book({ title: 'AF', genero: 'Fantasia', status: 'Abandonado' }),
+      book({ title: 'AT', genero: 'Terror', status: 'Abandonado' }),
     ];
-    const lendo = groupShelfByStatusAndGenre(books).find(
-      (s) => s.status === 'Lendo'
-    )!;
+    const sections = groupShelfByStatusAndGenre(books);
+    const lendo = sections.find((s) => s.status === 'Lendo')!;
+    const aband = sections.find((s) => s.status === 'Abandonado')!;
     expect(lendo.groups).toHaveLength(1);
     expect(lendo.groups[0].genre).toBe('Todos');
     expect(lendo.groups[0].books.map((b) => b.title)).toEqual(['F', 'T', 'S']);
+    expect(aband.groups).toHaveLength(1);
+    expect(aband.groups[0].genre).toBe('Todos');
+    expect(aband.groups[0].books.map((b) => b.title)).toEqual(['AF', 'AT']);
   });
 
   it('agrupa por gênero dentro do status, sem misturar status na faixa', () => {

@@ -42,9 +42,9 @@ export function groupShelfByStatusAndGenre(
   return SHELF_STATUS_ORDER.map((status) => {
     const list = filtered.filter((b) => b.status === status);
 
-    // "Lendo agora" fica em faixa única — poucos livros por natureza,
-    // separar por gênero só fragmentaria a prateleira
-    if (status === 'Lendo') {
+    // "Lendo" e "Abandonado" ficam em faixa única — poucos livros ou
+    // prateleira de encerrados; separar por gênero só fragmentaria
+    if (status === 'Lendo' || status === 'Abandonado') {
       return {
         status,
         groups: list.length ? [{ genre: 'Todos', books: list }] : [],
