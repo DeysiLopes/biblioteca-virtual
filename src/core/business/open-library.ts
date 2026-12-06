@@ -135,6 +135,29 @@ export function titlesMatch(a: string, b: string): boolean {
   const na = normalizeTitle(a);
   const nb = normalizeTitle(b);
   if (!na || !nb) return false;
+  if (matchNormalized(na, nb)) return true;
+  // Tolerância a conectivos localizados — "Jonathan Strange and Mr Norrell"
+  // e "Jonathan Strange & Mr. Norrell" são a mesma edição em idiomas/catálogos
+  // diferentes; sem isso o "&" quebrava a comparação e o candidato era rejeitado.
+  const sa = stripConnectives(na);
+  const sb = stripConnectives(nb);
+  if ((sa !== na || sb !== nb) && sa.length >= 8 && sb.length >= 8) {
+    return matchNormalized(sa, sb);
+  }
+  return false;
+}
+
+// Conectivos que mudam entre edições/idiomas sem mudar o título
+const CONNECTIVES = new Set([
+  'and', 'e', 'de', 'da', 'do', 'das', 'dos', 'of', 'the', 'a', 'o',
+  'as', 'os', 'um', 'uma', 'in', 'on', 'el', 'la', 'le', 'les', 'und', 'et',
+]);
+
+function stripConnectives(norm: string): string {
+  return norm.split(' ').filter((w) => !CONNECTIVES.has(w)).join(' ');
+}
+
+function matchNormalized(na: string, nb: string): boolean {
   if (na === nb) return true;
   const [short, long] = na.length <= nb.length ? [na, nb] : [nb, na];
   if (short.length < 8) return false;

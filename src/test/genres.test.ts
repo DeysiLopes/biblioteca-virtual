@@ -65,3 +65,14 @@ describe('isGarbageGenre', () => {
     expect(isGarbageGenre(null)).toBe(false);
   });
 });
+
+describe('titlesMatch — conectivos localizados', () => {
+  it('"and" ≡ "&" em título inglês', async () => {
+    const { titlesMatch } = await import('../core/business/open-library');
+    expect(titlesMatch('Jonathan Strange and Mr Norrell', 'Jonathan Strange & Mr. Norrell')).toBe(true);
+    expect(titlesMatch('A República do Dragão', 'A República do Dragão')).toBe(true);
+    expect(titlesMatch('Empire of the Vampire', 'Empire of Vampire')).toBe(true);
+    expect(titlesMatch('Dom Casmurro', 'O Alienista')).toBe(false);
+    expect(titlesMatch('X', 'Jonathan Strange and Mr Norrell')).toBe(false);
+  });
+});

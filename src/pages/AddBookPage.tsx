@@ -370,7 +370,7 @@ export const AddBookPage: React.FC = () => {
           log(`✓ ${b.title}${meta?.isbn ? ` → ISBN ${meta.isbn}` : ' → capa encontrada'}`);
         } else {
           missed++;
-          log(`— ${b.title}: sem correspondência confiável`);
+          log(`— ${b.title}: ${meta ? 'encontrado, mas sem campo novo pra aplicar' : 'sem correspondência confiável'}`);
         }
       } catch (e) {
         if (e instanceof OpenLibraryRateLimitError) {
