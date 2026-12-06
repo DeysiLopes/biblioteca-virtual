@@ -6,3 +6,7 @@
 name = "biblioteca-virtual"
 main = "workers/reel-proxy.js"
 compatibility_date = "2026-10-13"
+
+# Exigido pelo `wrangler preview` (deploys de branch/preview do Workers Builds).
+# O bloco pode ficar vazio — bindings/compat ficam no nível de cima.
+[previews]
