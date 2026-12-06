@@ -157,23 +157,23 @@ describe('saga — respostas', () => {
 });
 
 describe('saga — elegibilidade e rotas', () => {
-  it('"Não" no vol 1 exclui só volumes posteriores — o resto fica elegível', () => {
+  it('"Não" no vol 1 exclui o volume da decisão e os posteriores', () => {
     const v1 = sagaBook('v1', 1);
     const v2 = sagaBook('v2', 2);
     const v3 = sagaBook('v3', 3);
     const avulso = bk({ id: 'x' });
     const choices = [choice({ bookId: 'v1', continueSaga: 0, updatedAt: 100 })];
     const ids = eligibleQueue([v1, v2, v3, avulso], choices).map((b) => b.id);
-    expect(ids).toEqual(['v1', 'x']); // v1 (o da decisão) fica; v2/v3 saem
+    expect(ids).toEqual(['x']); // a pergunta é no Quero ler: "Não" tira o vol 1 também
   });
 
-  it('"Não" no vol 2 mantém vol 1 e 2, exclui só vol 3', () => {
+  it('"Não" no vol 2 mantém vol 1, exclui vol 2 e 3', () => {
     const v1 = sagaBook('v1', 1);
     const v2 = sagaBook('v2', 2);
     const v3 = sagaBook('v3', 3);
     const choices = [choice({ bookId: 'v2', continueSaga: 0, updatedAt: 100 })];
     const ids = eligibleQueue([v1, v2, v3], choices).map((b) => b.id);
-    expect(ids).toEqual(['v1', 'v2']);
+    expect(ids).toEqual(['v1']);
   });
 
   it('voltar atrás (Sim depois do Não) reabilita a saga', () => {
@@ -196,6 +196,17 @@ describe('saga — elegibilidade e rotas', () => {
     const sug = continueSagaSuggestions([v1, v2, v3], choices);
     expect(sug).toHaveLength(1);
     expect(sug[0].book.id).toBe('v2'); // vol 2, não o 3
+    expect(sug[0].reason).toBe('Continuar A Saga: volume 2');
+  });
+
+  it('"Sim" respondido no próprio livro Quero ler sugere ele mesmo', () => {
+    const v1 = sagaBook('v1', 1, { status: 'Lido' });
+    const v2 = sagaBook('v2', 2);
+    const v3 = sagaBook('v3', 3);
+    const choices = [choice({ bookId: 'v2', continueSaga: 1, updatedAt: 100 })];
+    const sug = continueSagaSuggestions([v1, v2, v3], choices);
+    expect(sug).toHaveLength(1);
+    expect(sug[0].book.id).toBe('v2'); // ele mesmo, não o vol 3
     expect(sug[0].reason).toBe('Continuar A Saga: volume 2');
   });
 

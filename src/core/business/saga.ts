@@ -165,15 +165,23 @@ export function continueSagaSuggestions(
     if (!prev || c.updatedAt > prev.updatedAt) wanted.set(c.sagaId, c);
   }
   const out: { book: Book; reason: string }[] = [];
-  for (const [sagaId, c] of wanted) {
+  for (const [, c] of wanted) {
     if (c.continueSaga !== 1) continue;
     const ref = byId.get(c.bookId);
-    if (!ref?.serieId || ref.serieOrdem == null) continue;
-    const next = nextVolume(ref, books);
-    if (next && next.status === 'Quero ler') {
+    if (!ref?.serieId) continue;
+    // "Sim" respondido no próximo volume (Quero ler) sugere ele mesmo;
+    // respondido num volume em leitura sugere o seguinte.
+    const target =
+      ref.status === 'Quero ler' ? ref
+        : ref.serieOrdem == null ? null
+        : nextVolume(ref, books);
+    if (target && target.status === 'Quero ler') {
+      const nome = target.serieNome ?? ref.serieNome;
       out.push({
-        book: next,
-        reason: `Continuar ${next.serieNome ?? ref.serieNome}: volume ${next.serieOrdem}`,
+        book: target,
+        reason:
+          `Continuar ${nome}` +
+          (target.serieOrdem != null ? `: volume ${target.serieOrdem}` : ''),
       });
     }
   }
@@ -182,7 +190,8 @@ export function continueSagaSuggestions(
 
 /**
  * Pool de candidatos elegíveis à indicação: "Quero ler" fora das sagas
- * recusadas (somente volumes posteriores ao ponto de recusa).
+ * recusadas. O corte inclui o próprio volume da recusa — a pergunta
+ * hoje é feita no livro "Quero ler", então "Não" ali tira ele também.
  */
 export function eligibleQueue(books: Book[], choices: SagaChoice[]): Book[] {
   const queue = books.filter((b) => b.status === 'Quero ler');
@@ -199,7 +208,7 @@ export function eligibleQueue(books: Book[], choices: SagaChoice[]): Book[] {
     if (!b.serieId) return true;
     const corte = refused.get(b.serieId);
     if (corte == null) return true;
-    return (b.serieOrdem ?? 0) <= corte;
+    return (b.serieOrdem ?? 0) < corte;
   });
 }
 

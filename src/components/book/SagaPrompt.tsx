@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Book } from '../../core/models/book';
 import { SagaChoice } from '../../core/models/user-data';
-import { nextVolume, latestSagaChoice } from '../../core/business/saga';
+import { nextVolume, prevVolume, latestSagaChoice } from '../../core/business/saga';
 import { syncManager } from '../../core/storage/sync-manager';
 import { syncChannel } from '../../core/broadcast/channel';
 
@@ -43,9 +43,21 @@ export const SagaPrompt: React.FC<Props> = ({ book, allBooks }) => {
   );
 
   if (!book.serieId) return null;
+  // Lido não recebe a pergunta — a ficha dele oferece recapitulação.
+  if (book.status === 'Lido') return null;
+
   const next = nextVolume(book, allBooks);
-  const inReading = book.status === 'Lendo' || book.status === 'Lido';
-  if (!inReading || !next) return null;
+  const prev = prevVolume(book, allBooks);
+  // Lendo → pergunta sobre o próximo volume; Quero ler → pergunta só
+  // quando um volume anterior já foi lido/está sendo lido.
+  const inReading = book.status === 'Lendo' && !!next;
+  const continuing =
+    book.status === 'Quero ler' &&
+    !!prev &&
+    (prev.status === 'Lido' || prev.status === 'Lendo');
+  if (!inReading && !continuing) return null;
+  // livro que o "Sim" promove: o próximo (lendo agora) ou este (já na fila)
+  const promoted = continuing ? book : next!;
 
   // resposta da ficha atual; se respondida em outro volume, mostra a última
   const choice =
@@ -63,12 +75,24 @@ export const SagaPrompt: React.FC<Props> = ({ book, allBooks }) => {
         {book.serieOrdem != null && <span> · volume {book.serieOrdem}</span>}
       </div>
 
-      <p className="saga-next">
-        Próximo volume: <b>{next.title}</b>
-        {next.serieOrdem != null && ` (vol. ${next.serieOrdem})`}
-      </p>
+      {inReading && next && (
+        <p className="saga-next">
+          Próximo volume: <b>{next.title}</b>
+          {next.serieOrdem != null && ` (vol. ${next.serieOrdem})`}
+        </p>
+      )}
+      {continuing && prev && (
+        <p className="saga-next">
+          Você já leu <b>{prev.title}</b>
+          {prev.serieOrdem != null && ` (vol. ${prev.serieOrdem})`}.
+        </p>
+      )}
 
-      <p className="saga-question">Quer continuar a saga com o próximo volume?</p>
+      <p className="saga-question">
+        {continuing
+          ? 'Quer continuar a saga com este volume?'
+          : 'Quer continuar a saga com o próximo volume?'}
+      </p>
       <div className="rec-modes">
         <button
           type="button"
@@ -88,7 +112,7 @@ export const SagaPrompt: React.FC<Props> = ({ book, allBooks }) => {
 
       {cont === 1 && (
         <p className="saga-hint">
-          ✓ <b>{next.title}</b> aparece primeiro nas suas indicações.
+          ✓ <b>{promoted.title}</b> aparece primeiro nas suas indicações.
         </p>
       )}
 
