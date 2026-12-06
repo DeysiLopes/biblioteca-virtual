@@ -175,7 +175,7 @@ Fluxo alvo: `feature/*` → PR auto → `develop` → promote → `release/vX.Y.
 ## Documentação
 
 - Google Books: https://developers.google.com/books/docs/v1/using?hl=pt-br
-- **⚠️ API key do Google Books:** sem chave a quota anônima é **0/dia** — o Google zerou o pool público, então toda busca retorna 429 (foi o motivo de "não acha nem no Google"). O código já envia `key=` quando `VITE_GOOGLE_API_KEY` (web) ou `EXPO_PUBLIC_GOOGLE_API_KEY` (mobile) existe — **mas a chave atual do `.env` está inválida (`API_KEY_INVALID`)**. Passos: Google Cloud Console → APIs e serviços → ativar **Books API** → Credenciais → criar/regenerar API key → atualizar `.env` local **e** a env var no Cloudflare Pages (Production + Preview) → redeploy.
+- **API key do Google Books (configurada 2026-12-06):** `VITE_GOOGLE_API_KEY` criada via API Keys API, **restrita a `books.googleapis.com`**, presente no `.env` local e no Cloudflare Pages (Production + Preview, `secret_text`) — bundle de produção já a embute. Google não permite `expireTime` em API keys; **revisar/rotacionar em 2026-12-13** (regra de 7 dias da usuária) ou antes se vir uso anômalo no console. A chave vai no bundle público por natureza — a restrição a Books API é a proteção. Mobile: criar `EXPO_PUBLIC_GOOGLE_API_KEY` com a mesma chave quando o sync mobile for ligado.
 - Open Library — Books, ISBN e Editions: https://openlibrary.org/dev/docs/api/books
 - Open Library — diretrizes e limites: https://openlibrary.org/developers/api
 - Referência funcional — MyReelReads: BookTok Finder: https://play.google.com/store/apps/details?id=com.bookig.mobile
