@@ -175,6 +175,7 @@ Fluxo alvo: `feature/*` → PR auto → `develop` → promote → `release/vX.Y.
 ## Documentação
 
 - Google Books: https://developers.google.com/books/docs/v1/using?hl=pt-br
+- **⚠️ API key do Google Books:** sem chave a quota anônima é **0/dia** — o Google zerou o pool público, então toda busca retorna 429 (foi o motivo de "não acha nem no Google"). O código já envia `key=` quando `VITE_GOOGLE_API_KEY` (web) ou `EXPO_PUBLIC_GOOGLE_API_KEY` (mobile) existe — **mas a chave atual do `.env` está inválida (`API_KEY_INVALID`)**. Passos: Google Cloud Console → APIs e serviços → ativar **Books API** → Credenciais → criar/regenerar API key → atualizar `.env` local **e** a env var no Cloudflare Pages (Production + Preview) → redeploy.
 - Open Library — Books, ISBN e Editions: https://openlibrary.org/dev/docs/api/books
 - Open Library — diretrizes e limites: https://openlibrary.org/developers/api
 - Referência funcional — MyReelReads: BookTok Finder: https://play.google.com/store/apps/details?id=com.bookig.mobile

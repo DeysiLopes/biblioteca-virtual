@@ -1,6 +1,7 @@
 import { Book } from '../models/book';
 import { DiaryEntry } from '../models/diary';
 import { UserMeta } from '../models/user-data';
+import { normalizeGenre } from '../business/genres';
 
 const DB_NAME = 'biblioteca';
 const DB_VERSION = 2;
@@ -40,7 +41,17 @@ export async function getAllBooks(): Promise<Book[]> {
     const tx = db.transaction('books', 'readonly');
     const store = tx.objectStore('books');
     const req = store.getAll();
-    req.onsuccess = () => resolve(req.result || []);
+    req.onsuccess = () => {
+      // limpeza preguiçosa: gêneros antigos que eram subjects crus
+      // ("franchise:X", "Political corruption") normalizam na leitura;
+      // persistem no próximo save do livro
+      const books: Book[] = req.result || [];
+      for (const b of books) {
+        const g = normalizeGenre(b.genero);
+        if (g !== b.genero) b.genero = g;
+      }
+      resolve(books);
+    };
     req.onerror = () => reject(req.error);
   });
 }

@@ -9,6 +9,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Book } from '../../../src/core/models/book';
 import { DiaryEntry } from '../../../src/core/models/diary';
+import { normalizeGenre } from '../../../src/core/business/genres';
 
 const BOOKS_KEY = 'bib:books';
 const DIARY_KEY = 'bib:diary';
@@ -25,7 +26,13 @@ async function readTable<T extends { id: string }>(key: string): Promise<Record<
 }
 
 export async function getAllBooks(): Promise<Book[]> {
-  return Object.values(await readTable<Book>(BOOKS_KEY));
+  // mesma limpeza preguiçosa de gêneros do idb web
+  const books = Object.values(await readTable<Book>(BOOKS_KEY));
+  for (const b of books) {
+    const g = normalizeGenre(b.genero);
+    if (g !== b.genero) b.genero = g;
+  }
+  return books;
 }
 
 export async function putBook(book: Book): Promise<void> {

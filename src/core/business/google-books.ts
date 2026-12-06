@@ -6,6 +6,7 @@
  * Retorna o mesmo shape da Open Library para o applyMetadata servir igual.
  */
 import { normalizeIsbn, titlesMatch, OpenLibrarySearchResult } from './open-library';
+import { canonicalGenre } from './genres';
 
 const GB_LANG_MAP: Record<string, string> = {
   'pt-br': 'Português', 'pt': 'Português',
@@ -43,25 +44,44 @@ function mapVolume(volume: any): OpenLibrarySearchResult | null {
     paginas: typeof v.pageCount === 'number' && v.pageCount > 0 ? v.pageCount : undefined,
     cover: normalizeCover(v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail),
     isbn: pickIsbn(v.industryIdentifiers),
-    genero: Array.isArray(v.categories) && typeof v.categories[0] === 'string'
-      ? v.categories[0]
-      : undefined,
+    genero: canonicalGenre(v.categories),
     idioma: mapLanguage(v.language),
   };
 }
 
+/**
+ * API key opcional — sem ela as consultas dividem a quota diária do projeto
+ * público do Google (estoura rápido em bibliotecas grandes). Definir
+ * VITE_GOOGLE_API_KEY (web) ou EXPO_PUBLIC_GOOGLE_API_KEY (mobile) com a
+ * Books API habilitada no projeto dá quota dedicada.
+ */
+function apiKey(): string {
+  const web = import.meta.env?.VITE_GOOGLE_API_KEY;
+  const rn =
+    typeof process !== 'undefined' ? process.env?.EXPO_PUBLIC_GOOGLE_API_KEY : undefined;
+  return (web || rn || '').trim();
+}
+
 async function gbSearch(params: URLSearchParams): Promise<any[]> {
   try {
+    const key = apiKey();
+    if (key) params.set('key', key);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 8000);
     const res = await fetch(`https://www.googleapis.com/books/v1/volumes?${params.toString()}`, {
       signal: controller.signal,
     });
     clearTimeout(timeoutId);
-    if (!res.ok) return [];
+    if (!res.ok) {
+      // 429 = quota do dia (sem key) — loga pra não falhar em silêncio
+      const body = await res.text().catch(() => '');
+      console.warn(`Google Books respondeu ${res.status}: ${body.slice(0, 160)}`);
+      return [];
+    }
     const data = await res.json();
     return Array.isArray(data.items) ? data.items : [];
-  } catch {
+  } catch (err) {
+    console.warn('Google Books falhou:', err instanceof Error ? err.message : err);
     return [];
   }
 }

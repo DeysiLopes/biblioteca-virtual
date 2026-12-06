@@ -36,7 +36,7 @@ describe('Google Books — busca por ISBN', () => {
     expect(r?.cover).toBe('https://books.google.com/capa.jpg');
     expect(r?.paginas).toBe(256);
     expect(r?.idioma).toBe('Português');
-    expect(r?.genero).toBe('Fiction');
+    expect(r?.genero).toBe('Ficção'); // categories passam pelo mapper canônico pt-BR
     expect((fetch as any).mock.calls[0][0]).toContain('q=isbn%3A9788535902778');
   });
 

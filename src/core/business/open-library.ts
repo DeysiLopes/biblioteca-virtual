@@ -1,4 +1,5 @@
 import { Book } from '../models/book';
+import { canonicalGenre, isGarbageGenre } from './genres';
 
 export interface OpenLibraryResult {
   title: string;
@@ -68,7 +69,11 @@ export function applyMetadata(
   if (!book.cover && meta.cover) updates.cover = meta.cover;
   if (!book.paginas && meta.paginas) updates.paginas = meta.paginas;
   if (!book.author?.trim() && meta.author) updates.author = meta.author;
-  if (!book.genero?.trim() && meta.genero) updates.genero = meta.genero;
+  // Subjects antigos ("franchise:X", "Political corruption") podem ser
+  // sobrescritos — não são gênero de verdade.
+  if (meta.genero && (!book.genero?.trim() || isGarbageGenre(book.genero))) {
+    updates.genero = meta.genero;
+  }
   if (!book.idioma?.trim() && meta.idioma) updates.idioma = meta.idioma;
   if (!book.formato?.trim() && meta.formato) updates.formato = meta.formato;
   if (!Object.keys(updates).length) return null;
@@ -214,7 +219,7 @@ export async function fetchBookByISBN(isbn: string): Promise<OpenLibraryResult |
       paginas: isNaN(paginas as any) ? undefined : paginas,
       cover,
       isbn: cleanIsbn,
-      genero: typeof subjects[0] === 'string' ? subjects[0] : undefined,
+      genero: canonicalGenre(subjects),
       idioma: mapLanguage(langKey),
       formato: mapFormat(data.physical_format),
     };
@@ -283,9 +288,7 @@ export async function searchBookByTitleAuthor(
             : undefined,
         title: best.title,
         author: Array.isArray(best.author_name) ? best.author_name[0] : undefined,
-        genero: Array.isArray(best.subject) && typeof best.subject[0] === 'string'
-          ? best.subject[0]
-          : undefined,
+        genero: canonicalGenre(best.subject),
         idioma: Array.isArray(best.language) ? mapLanguage(best.language[0]) : undefined,
       };
     }

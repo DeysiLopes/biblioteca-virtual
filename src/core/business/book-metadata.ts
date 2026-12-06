@@ -9,6 +9,7 @@ import { Book } from '../models/book';
 import {
   fetchBookByISBN as olFetchByISBN,
   searchBookByTitleAuthor as olSearchByTitleAuthor,
+  titlesMatch,
   OpenLibraryRateLimitError,
   OpenLibrarySearchResult,
 } from './open-library';
@@ -47,6 +48,24 @@ export async function fetchBookByISBN(
   return null;
 }
 
+/**
+ * Limpa lixo típico de título vindo do scan de reels: ": prefixo",
+ * "(series)", "(Book 2)", "#3", trailing "series". Devolve variantes
+ * únicas pra retentar a busca — a original sempre primeiro.
+ */
+function titleVariants(title: string): string[] {
+  const cleaned = title
+    .replace(/^\s*[:\-–—#]+\s*/, '')
+    .replace(/\s*[([{]\s*(series|série|livro\s*\d+|book\s*\d+|vol\.?\s*\d+|#\d+)[)\]}]\s*$/i, '')
+    .replace(/\s+(series|série|trilogy|trilogia)\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const prefix = title.split(/[:：]/)[0].trim();
+  return [...new Set([title.trim(), cleaned, prefix])].filter(
+    (t) => t.length >= 3 && titlesMatch(t, title)
+  );
+}
+
 export async function searchBookByTitleAuthor(
   title: string,
   author?: string,
@@ -54,18 +73,21 @@ export async function searchBookByTitleAuthor(
 ): Promise<BookMetadata | null> {
   let rateLimited: OpenLibraryRateLimitError | null = null;
 
-  onProvider?.('Open Library');
-  try {
-    const ol = await olSearchByTitleAuthor(title, author);
-    if (ol) return { ...ol, source: 'Open Library' };
-  } catch (e) {
-    if (e instanceof OpenLibraryRateLimitError) rateLimited = e;
-    else throw e;
-  }
+  // Cada variante passa pela cadeia completa OL → GB
+  for (const t of titleVariants(title)) {
+    onProvider?.('Open Library');
+    try {
+      const ol = await olSearchByTitleAuthor(t, author);
+      if (ol) return { ...ol, source: 'Open Library' };
+    } catch (e) {
+      if (e instanceof OpenLibraryRateLimitError) rateLimited = e;
+      else throw e;
+    }
 
-  onProvider?.('Google Books');
-  const gb = await gbSearchByTitleAuthor(title, author);
-  if (gb) return { ...gb, source: 'Google Books' };
+    onProvider?.('Google Books');
+    const gb = await gbSearchByTitleAuthor(t, author);
+    if (gb) return { ...gb, source: 'Google Books' };
+  }
 
   if (rateLimited) throw rateLimited;
   return null;
