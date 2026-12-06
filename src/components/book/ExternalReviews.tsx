@@ -2,17 +2,25 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Book } from '../../core/models/book';
 import {
   searchExternalReviews,
+  searchSagaRecap,
   type ExternalReview,
 } from '../../core/business/external-reviews';
 
 type LoadState = 'idle' | 'loading' | 'done' | 'error';
 
+interface Props {
+  book: Book;
+  /** 'recap' = recapitulação COM spoilers (lembrar antes de continuar a saga). */
+  variant?: 'reviews' | 'recap';
+}
+
 /**
  * "Resenhas de leitores" — seção separada da resenha pessoal. Busca só
  * quando a pessoa abre; guarda contra corrida ao trocar de livro; texto
  * externo renderizado como texto puro (React escapa — nunca HTML).
+ * Na variante 'recap' o spoiler é o objetivo: fontes de resumo completo.
  */
-export const ExternalReviews: React.FC<{ book: Book }> = ({ book }) => {
+export const ExternalReviews: React.FC<Props> = ({ book, variant = 'reviews' }) => {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<LoadState>('idle');
   const [results, setResults] = useState<ExternalReview[]>([]);
@@ -23,7 +31,8 @@ export const ExternalReviews: React.FC<{ book: Book }> = ({ book }) => {
     const reqId = ++reqRef.current;
     setState('loading');
     setResults([]);
-    searchExternalReviews(book)
+    const search = variant === 'recap' ? searchSagaRecap : searchExternalReviews;
+    search(book)
       .then((r) => {
         if (reqRef.current !== reqId) return; // livro trocou — ignora
         setResults(r);
@@ -33,7 +42,7 @@ export const ExternalReviews: React.FC<{ book: Book }> = ({ book }) => {
         if (reqRef.current !== reqId) return;
         setState('error');
       });
-  }, [open, book]);
+  }, [open, book, variant]);
 
   // Trocar de livro com a seção aberta rebusca naturalmente: o efeito
   // acima roda de novo, `reqId` novo invalida respostas atrasadas.
@@ -45,20 +54,28 @@ export const ExternalReviews: React.FC<{ book: Book }> = ({ book }) => {
         className={`pill ${open ? 'on' : ''}`}
         onClick={() => setOpen((v) => !v)}
       >
-        📚 Resenhas de leitores {open ? '▲' : '▼'}
+        {variant === 'recap' ? '📖' : '📚'}{' '}
+        {variant === 'recap' ? 'Recapitular a história' : 'Resenhas de leitores'}{' '}
+        {open ? '▲' : '▼'}
       </button>
 
       {open && (
         <div className="ext-reviews-body">
           <p className="ext-reviews-warn">
-            ⚠️ Pode conter spoilers — a classificação das fontes não é verificada.
+            {variant === 'recap'
+              ? '⚠️ Spoilers liberados — a ideia é lembrar tudo que aconteceu.'
+              : '⚠️ Pode conter spoilers — a classificação das fontes não é verificada.'}
           </p>
           {state === 'loading' && <p className="ext-reviews-note">Buscando…</p>}
           {state === 'error' && (
             <p className="ext-reviews-note">Não consegui buscar agora — o resto do livro segue normal.</p>
           )}
           {state === 'done' && results.length === 0 && (
-            <p className="ext-reviews-note">Nenhuma fonte encontrou resenha pra esse livro.</p>
+            <p className="ext-reviews-note">
+              {variant === 'recap'
+                ? 'Nenhuma fonte achou recapitulação desse livro.'
+                : 'Nenhuma fonte encontrou resenha pra esse livro.'}
+            </p>
           )}
           {state === 'done' &&
             results.map((r) => (

@@ -58,6 +58,19 @@ export function nextVolume(book: Book, books: Book[]): Book | null {
 }
 
 /**
+ * Volume anterior mais próximo na mesma saga (qualquer tipo — uma
+ * novella 1.5 também é narrativa anterior). Base da recapitulação
+ * "com spoilers" antes de continuar a saga.
+ */
+export function prevVolume(book: Book, books: Book[]): Book | null {
+  if (!book.serieId || book.serieOrdem == null) return null;
+  const earlier = volumesOf(books, book.serieId).filter(
+    (v) => v.id !== book.id && (v.serieOrdem ?? 0) < book.serieOrdem!
+  );
+  return earlier[earlier.length - 1] ?? null;
+}
+
+/**
  * Escolha mais recente registrada para a saga — a resposta mais nova
  * cancela a antiga (regra "não gostei no volume 2"). Filtrável por
  * livro/epoch quando houver decisões paralelas.

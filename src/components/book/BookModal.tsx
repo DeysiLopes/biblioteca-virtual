@@ -5,7 +5,7 @@ import { getBookFallback, hideTinyCover } from './BookCard';
 import { useBookCoverUrl } from '../../hooks/useBookCoverUrl';
 import { topQueuePosition } from '../../core/business/queue';
 import { shareBook, showToast } from '../../core/business/share';
-import { applySagaName } from '../../core/business/saga';
+import { applySagaName, prevVolume } from '../../core/business/saga';
 import { ExternalReviews } from './ExternalReviews';
 import { SagaPrompt } from './SagaPrompt';
 
@@ -350,6 +350,24 @@ export const BookModal: React.FC<BookModalProps> = ({
 
         {/* Continuar a saga? — card contextual, não popup */}
         <SagaPrompt book={book} allBooks={allBooks} />
+
+        {/* Recapitulação com spoilers: livro Lido de saga lembra ele
+            mesmo; próximo volume lembra o anterior antes de continuar */}
+        {book.serieId &&
+          (() => {
+            const target =
+              book.status === 'Lido' ? book : prevVolume(book, allBooks);
+            return target ? (
+              <div className="field" style={{ marginTop: 8 }}>
+                <ExternalReviews book={target} variant="recap" />
+                {target.id !== book.id && (
+                  <p style={{ margin: '4px 0 0', fontSize: 11, color: 'var(--ink2)' }}>
+                    Recapitula <b>{target.title}</b> — o volume anterior.
+                  </p>
+                )}
+              </div>
+            ) : null;
+          })()}
 
         {/* Na fila "Quero ler" dá para marcá-lo como o próximo a subir
             (equivale a arrastar para o início da prateleira, útil no toque) */}

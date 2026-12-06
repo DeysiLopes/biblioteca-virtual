@@ -6,6 +6,7 @@ import {
   applySagaName,
   volumesOf,
   nextVolume,
+  prevVolume,
   latestSagaChoice,
   mergeSagaChoices,
   answerSaga,
@@ -96,6 +97,23 @@ describe('saga — volumes', () => {
     expect(nextVolume(sem, [sem])).toBeNull();
     const semOrdem = sagaBook('s', 1, { serieOrdem: null });
     expect(nextVolume(semOrdem, [semOrdem, sagaBook('s2', 2)])).toBeNull();
+  });
+
+  it('prevVolume acha o anterior mais próximo (extra 2.5 conta)', () => {
+    const v1 = sagaBook('v1', 1);
+    const v25 = sagaBook('v25', 2.5, { serieTipo: 'extra' });
+    const v2 = sagaBook('v2', 2);
+    const v3 = sagaBook('v3', 3);
+    expect(prevVolume(v3, [v1, v25, v2, v3])?.id).toBe('v25');
+    expect(prevVolume(v2, [v1, v25, v2, v3])?.id).toBe('v1');
+    expect(prevVolume(v1, [v1, v25, v2, v3])).toBeNull();
+  });
+
+  it('prevVolume exige serieId e ordem', () => {
+    const sem = bk({ serieNome: 'X', serieId: null });
+    expect(prevVolume(sem, [sem])).toBeNull();
+    const semOrdem = sagaBook('s', 1, { serieOrdem: null });
+    expect(prevVolume(semOrdem, [semOrdem, sagaBook('s0', 0)])).toBeNull();
   });
 });
 

@@ -4,6 +4,7 @@ import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { Book } from '../core/models/book';
 import {
   searchExternalReviews,
+  searchSagaRecap,
   type ReviewProvider,
   type ExternalReview,
 } from '../core/business/external-reviews';
@@ -65,7 +66,37 @@ describe('searchExternalReviews', () => {
   });
 });
 
+describe('searchSagaRecap', () => {
+  it('devolve fontes de recapitulação com spoiler (Wikipédia, Recaptains, Google)', async () => {
+    const res = await searchSagaRecap(book({}));
+    expect(res.map((r) => r.source)).toEqual(['Wikipédia', 'The Recaptains', 'Google']);
+    expect(decodeURIComponent(res[0].url)).toContain('wikipedia.org');
+    expect(decodeURIComponent(res[2].url)).toContain('resumo completo');
+  });
+
+  it('respeita providers customizados e signal', async () => {
+    const providers: ReviewProvider[] = [
+      { name: 'meu', search: async () => [{ source: 'meu', title: 't', url: 'https://x' }] },
+    ];
+    const res = await searchSagaRecap(book({}), { providers });
+    expect(res).toHaveLength(1);
+    const ctrl = new AbortController();
+    ctrl.abort();
+    expect(await searchSagaRecap(book({}), { signal: ctrl.signal })).toEqual([]);
+  });
+});
+
 describe('ExternalReviews (componente)', () => {
+  it('variante recap: busca fontes de spoiler e copy muda', async () => {
+    render(<ExternalReviews book={book({})} variant="recap" />);
+    fireEvent.click(screen.getByText(/Recapitular a história/));
+    expect(screen.getByText(/Spoilers liberados/)).toBeTruthy();
+    const links = await screen.findAllByText(/↗/);
+    expect(links.length).toBe(3);
+    expect(document.querySelector('a[href*="wikipedia"]')).not.toBeNull();
+  });
+
+
   it('busca só ao abrir e mostra aviso + links', async () => {
     render(<ExternalReviews book={book({})} />);
     expect(mockSearch).not.toHaveBeenCalled();

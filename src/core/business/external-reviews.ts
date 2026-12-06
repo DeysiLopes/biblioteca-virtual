@@ -80,6 +80,54 @@ const linkProviders: ReviewProvider[] = [
 ];
 
 /**
+ * Provedores de recapitulação COM spoilers — o inverso das resenhas:
+ * aqui spoiler é o objetivo (refrescar a memória antes de continuar a
+ * saga). Wikipédia tem resumo de enredo completo; The Recaptains é um
+ * site dedicado a recaps de livros de série (inglês).
+ */
+const recapProviders: ReviewProvider[] = [
+  {
+    name: 'Wikipédia',
+    async search(book) {
+      return [
+        {
+          source: 'Wikipédia',
+          title: 'Resumo completo do enredo',
+          url: `https://pt.wikipedia.org/w/index.php?search=${query(book)}`,
+          spoilerLabel: 'unverified',
+        },
+      ];
+    },
+  },
+  {
+    name: 'The Recaptains',
+    async search(book) {
+      return [
+        {
+          source: 'The Recaptains',
+          title: 'Recap do livro (em inglês)',
+          url: `https://therecaptains.com/?s=${query(book)}`,
+          spoilerLabel: 'unverified',
+        },
+      ];
+    },
+  },
+  {
+    name: 'Busca geral',
+    async search(book) {
+      return [
+        {
+          source: 'Google',
+          title: 'Resumos completos e recapitulações',
+          url: `https://www.google.com/search?q=${query(book, 'resumo completo')}`,
+          spoilerLabel: 'unverified',
+        },
+      ];
+    },
+  },
+];
+
+/**
  * Busca resenhas externas em todos os provedores. Erro de um provedor
  * não derruba os demais — retorna o que conseguir. Respeita `signal`.
  */
@@ -88,6 +136,22 @@ export async function searchExternalReviews(
   opts: { signal?: AbortSignal; providers?: ReviewProvider[] } = {}
 ): Promise<ExternalReview[]> {
   const providers = opts.providers ?? linkProviders;
+  const results = await Promise.allSettled(
+    providers.map((p) => p.search(book, opts.signal))
+  );
+  if (opts.signal?.aborted) return [];
+  return results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+}
+
+/**
+ * Recapitulação com spoilers do livro alvo (volume anterior ou o
+ * próprio, para quem já leu) — mesma forma da busca de resenhas.
+ */
+export async function searchSagaRecap(
+  book: Book,
+  opts: { signal?: AbortSignal; providers?: ReviewProvider[] } = {}
+): Promise<ExternalReview[]> {
+  const providers = opts.providers ?? recapProviders;
   const results = await Promise.allSettled(
     providers.map((p) => p.search(book, opts.signal))
   );
