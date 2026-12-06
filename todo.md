@@ -2,6 +2,18 @@
 
 Status: rodada de 2026-10-13 concluiu o bug do sync de citações, a Citação do dia, a exportação CSV e deixou o Cloudflare Worker pronto para deploy. Pendem: deploy do worker (ação da pessoa usuária), ISBN (última etapa) e avaliações da seção 11.
 
+## Concluído em 2026-12-06 — sync multi-aparelho de verdade
+
+Diagnóstico feito **direto no Drive** (token extraído do perfil do Edge): o celular nunca tinha conseguido subir nada — 0 títulos novos no arquivo desde 24/11, e a causa era uma cadeia de falhas silenciosas.
+
+- **Regra de merge decidida pela usuária: a última ação da pessoa vence.** Não "mobile sempre vence" literal — uma edição real mais antiga não deve pisar numa mais nova. Implementado como: `updatedAt` só marca ações da usuária (status, progresso, resenha) — **enriquecimento de metadados não bumpa mais o relógio** (bug real: o scan no Edge marcava livros como "editados agora" e o LWW comia um "Abandonado" marcado no celular). Desempate de timestamp resolve a favor do celular (no PWA mobile o local vence; no desktop o remoto vence — que pode ser o celular).
+- **Convergência automática:** após o merge, se o aparelho ficou com algo que o Drive não tem, a união sobe de volta — antes, quem só puxava nunca contribuía.
+- **Pull ao focar a aba** (`visibilitychange`) ou ao reconectar (`online`), throttle 1min — o Edge vê mudanças do celular sem clicar em Sync. Botão **🔄 Sync** no Header para pull+push manual.
+- **`pendingPush`:** salvar deslogado ou push falho marca pendência persistida em `meta`; o próximo pull empurra. Push pendente no debounce dispara ao esconder a página — salvar e fechar em <800ms não perde mais upload.
+- **Resiliência de token (commit anterior `b887a8a`):** refresh proativo antes de chamar o Drive, retry 1x com grant forçado em 401/403, `dropSession` + toast quando a sessão morre de vez. Causa-raiz provável do warn recorrente: **Tracking Prevention do Edge** bloqueia o iframe do grant silencioso — se voltar, ajustar em Cookies → Prevenção de rastreamento → Equilibrado ou exceção pra `biblioteca-virtual.pages.dev`.
+- Header mobile: `flex-wrap` + botões menores ≤560px — 7 botões cabem em 360px sem overflow.
+- Testes novos cobrindo convergência, hierarquia (incluindo o caso real Belladonna/Abandonado), pendingPush e 401/403. Suíte: 151.
+
 ## Concluído em 2026-10-13 (rodada final do dia)
 
 - **Sync de exclusão de citações — corrigido de verdade.** Causa raiz: `deletedCitacoes` era gravado mas nunca aplicado no merge — a citação apagada ressuscitava quando o outro lado vencia por `updatedAt`. Agora `mergeBookFields` reconcilia `citacoes` item a item (união por id, LWW por `updatedAt`/`ts`) e aplica a união dos tombstones dos dois aparelhos. 4 testes novos em `src/test/sync-dedupe.test.ts`.
